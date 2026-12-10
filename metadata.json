@@ -1,0 +1,6 @@
+{
+  "name": "Sado — Yagona Musiqa va Media Platformasi",
+  "description": "Mahalliy audio, onlayn musiqa qidiruvi va YouTube tinglashni birlashtirgan yagona o'zbek tilidagi PWA musiqa ilovasi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

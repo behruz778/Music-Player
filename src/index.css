@@ -1,0 +1,213 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  /* Interconnected proportional layout tokens across all devices (320px -> 2560px) */
+  --space-page: clamp(0.75rem, 2.2vw, 2rem);
+  --space-section: clamp(1.25rem, 2.5vw, 2rem);
+  --space-grid: clamp(0.625rem, 1.25vw, 1rem);
+  --sidebar-w: clamp(228px, 18vw, 268px);
+  --topbar-h: clamp(50px, 6.2vh, 58px);
+  --bottom-nav-h: 58px;
+  --mini-player-h: 62px;
+  --desktop-player-h: clamp(78px, 9.5vh, 88px);
+
+  /* Fluid proportional typography */
+  --text-hero: clamp(1.375rem, 2.8vw + 0.55rem, 2.45rem);
+  --text-h1: clamp(1.35rem, 2vw + 0.5rem, 1.95rem);
+  --text-h2: clamp(1.05rem, 1.15vw + 0.55rem, 1.35rem);
+
+  /* Fluid proportional card track sizes */
+  --card-min: clamp(152px, 15.5vw, 196px);
+  --video-card-min: clamp(255px, 24vw, 330px);
+  --shelf-card-w: clamp(148px, 42vw, 180px);
+
+  /* Synchronized safe bottom padding linked directly to nav + mini-player heights */
+  --main-pb-mobile-idle: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 1.25rem);
+  --main-pb-mobile-active: calc(
+    var(--bottom-nav-h) + var(--mini-player-h) + env(safe-area-inset-bottom, 0px) + 1.75rem
+  );
+  --main-pb-desktop: calc(var(--desktop-player-h) + 1.75rem);
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #0A0A0A;
+    color: #F5F5F5;
+    color-scheme: dark;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  /* Custom subtle dark scrollbar */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Fluid proportional auto-fit card grids */
+.sado-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
+  gap: var(--space-grid);
+}
+
+.sado-video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--video-card-min)), 1fr));
+  gap: var(--space-grid);
+}
+
+/* Mobile horizontal snap shelf -> proportional auto-fit grid on tablet/desktop */
+.sado-shelf-cards,
+.sado-shelf-videos {
+  display: flex;
+  gap: var(--space-grid);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  margin-left: calc(var(--space-page) * -1);
+  margin-right: calc(var(--space-page) * -1);
+  padding-left: var(--space-page);
+  padding-right: var(--space-page);
+  padding-bottom: 0.25rem;
+}
+
+@media (min-width: 640px) {
+  .sado-shelf-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
+    overflow: visible;
+    scroll-snap-type: none;
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+    padding-bottom: 0;
+  }
+
+  .sado-shelf-videos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--video-card-min)), 1fr));
+    overflow: visible;
+    scroll-snap-type: none;
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+    padding-bottom: 0;
+  }
+}
+
+.sado-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(150px, 26vw, 240px)), 1fr));
+  gap: clamp(0.5rem, 1vw, 0.75rem);
+}
+
+/* Custom range input styling for player seekbar & volume */
+input[type="range"].sado-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].sado-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type="range"].sado-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  margin-top: -5px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease;
+}
+
+input[type="range"].sado-range:hover::-webkit-slider-thumb,
+input[type="range"].sado-range:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+input[type="range"].sado-range::-moz-range-thumb {
+  height: 14px;
+  width: 14px;
+  border: none;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* Safe area padding for mobile PWAs */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Interconnected viewport scroll clearance */
+.sado-main-viewport {
+  padding-left: var(--space-page);
+  padding-right: var(--space-page);
+  padding-top: clamp(0.875rem, 1.8vw, 1.5rem);
+  padding-bottom: var(--main-pb-mobile-idle);
+}
+
+.sado-main-viewport.has-player {
+  padding-bottom: var(--main-pb-mobile-active);
+}
+
+@media (min-width: 1024px) {
+  .sado-main-viewport,
+  .sado-main-viewport.has-player {
+    padding-bottom: var(--main-pb-desktop);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
