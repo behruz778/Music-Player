@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Maximize2, Pause, Play, X } from 'lucide-react';
-import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
 
 interface SlotRect {
   top: number;
@@ -26,8 +26,6 @@ export const PersistentYouTubeViewport: React.FC = () => {
     currentTrack,
     activeEngine,
     isPlaying,
-    currentTime,
-    duration,
     videoPlayerMode,
     pipCorner,
     setPipCorner,
@@ -39,6 +37,7 @@ export const PersistentYouTubeViewport: React.FC = () => {
     registerYouTubeHost,
     fullVideoSlotEl,
   } = useUnifiedPlayer();
+  const { currentTime, duration } = usePlayerTime();
 
   const [slotRect, setSlotRect] = useState<SlotRect | null>(null);
   const [viewportSize, setViewportSize] = useState(() => ({

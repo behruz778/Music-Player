@@ -20,7 +20,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
 import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { getPresetLabel } from '../services/equalizerEngine';
 import { SleepTimerMode } from '../types/media';
@@ -52,8 +52,6 @@ export const NowPlayingOverlay: React.FC = () => {
     openVideoPlayer,
     isPlaying,
     isBuffering,
-    currentTime,
-    duration,
     volume,
     isMuted,
     playbackRate,
@@ -81,6 +79,7 @@ export const NowPlayingOverlay: React.FC = () => {
     downloadingIds,
     jumpToQueueIndex,
   } = useUnifiedPlayer();
+  const { currentTime, duration } = usePlayerTime();
 
   const [activeSubPanel, setActiveSubPanel] = useState<'cover' | 'queue' | 'info'>('cover');
   const [showSleepMenu, setShowSleepMenu] = useState(false);

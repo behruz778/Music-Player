@@ -97,6 +97,7 @@ interface YTPlayerInstance {
   getCurrentTime: () => number;
   getDuration: () => number;
   getPlayerState: () => number;
+  getVideoLoadedFraction?: () => number;
   destroy: () => void;
 }
 
@@ -197,16 +198,21 @@ function createSilentWavBlobUrl(): string {
   return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
 }
 
-export interface UnifiedPlayerContextValue {
-  // Active playback state
+export interface PlayerTimeContextValue {
+  currentTime: number;
+  duration: number;
+  buffered: number;
+}
+
+export interface PlayerStateContextValue {
+  // Active playback state (stable — does NOT update on time ticks!)
   queue: UnifiedTrack[];
   currentIndex: number;
   currentTrack: UnifiedTrack | null;
   activeEngine: 'html5' | 'youtube';
+  activeSource: 'html5' | 'youtube';
   isPlaying: boolean;
   isBuffering: boolean;
-  currentTime: number;
-  duration: number;
   volume: number;
   isMuted: boolean;
   playbackRate: number;
@@ -333,7 +339,10 @@ export interface UnifiedPlayerContextValue {
   registerFullVideoSlot: (el: HTMLDivElement | null) => void;
 }
 
-const UnifiedPlayerContext = createContext<UnifiedPlayerContextValue | null>(null);
+export type UnifiedPlayerContextValue = PlayerStateContextValue;
+
+export const PlayerStateContext = createContext<PlayerStateContextValue | null>(null);
+export const PlayerTimeContext = createContext<PlayerTimeContextValue | null>(null);
 
 export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -384,6 +393,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isBuffering, setIsBuffering] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const [buffered, setBuffered] = useState(0);
   const [volume, setVolumeState] = useState(0.85);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRateState] = useState(
@@ -525,13 +535,14 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const backgroundAudioCacheRef = useRef<
     Map<string, { audioUrl: string; duration: number } | 'none'>
   >(new Map());
-  const loadSeqRef = useRef(0);
+  const playbackRequestIdRef = useRef(0);
   const ytPollRef = useRef<number | null>(null);
   const userPausedRef = useRef(false);
   const autoSwitchedToBgAudioRef = useRef(false);
   const bgResumeAttemptsRef = useRef(0);
   const bgResumeTimersRef = useRef<number[]>([]);
   const lastMediaPosSyncRef = useRef(0);
+  const syncMediaSessionRef = useRef<(track: UnifiedTrack | null, playing: boolean) => void>(() => {});
 
   const stateRef = useRef({
     queue,
@@ -964,26 +975,80 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const stopYouTubeEngine = useCallback(() => {
     stopYouTubePoll();
     clearBgResumeTimers();
+    pendingYouTubeRef.current = null;
     const yt = ytPlayerRef.current;
     if (yt && ytReadyRef.current) {
       try {
         yt.pauseVideo();
+        yt.stopVideo();
       } catch {
         // Ignore
       }
     }
   }, [clearBgResumeTimers, stopYouTubePoll]);
 
+  // Synchronous Single Audio Lock: immediately silences BOTH engines before any new track starts
+  const stopAllPlayers = useCallback(() => {
+    stopYouTubePoll();
+    clearBgResumeTimers();
+    stopKeepAliveSession();
+    isPrimingAudioRef.current = false;
+    pendingHtmlSeekRef.current = null;
+    pendingYouTubeRef.current = null;
+
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+    }
+
+    const yt = ytPlayerRef.current;
+    if (yt && ytReadyRef.current) {
+      try {
+        yt.pauseVideo();
+        yt.stopVideo();
+      } catch {
+        // Ignore
+      }
+    }
+  }, [clearBgResumeTimers, stopKeepAliveSession, stopYouTubePoll]);
+
+  // Visible-only 500ms YouTube time polling (zero CPU wakeups when paused or tab hidden)
   const startYouTubePoll = useCallback(() => {
     stopYouTubePoll();
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return;
+    }
     ytPollRef.current = window.setInterval(() => {
+      if (
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible') ||
+        !stateRef.current.isPlaying ||
+        stateRef.current.activeEngine !== 'youtube'
+      ) {
+        stopYouTubePoll();
+        return;
+      }
       const yt = ytPlayerRef.current;
       if (!yt || !ytReadyRef.current) return;
       try {
         const t = yt.getCurrentTime();
         const d = yt.getDuration();
-        if (Number.isFinite(t)) setCurrentTime(t);
-        if (Number.isFinite(d) && d > 0) setDuration(d);
+        if (Number.isFinite(t)) {
+          stateRef.current.currentTime = t;
+          setCurrentTime(t);
+        }
+        if (Number.isFinite(d) && d > 0) {
+          stateRef.current.duration = d;
+          setDuration(d);
+          const frac = yt.getVideoLoadedFraction?.();
+          if (typeof frac === 'number' && Number.isFinite(frac)) {
+            setBuffered(Math.max(0, Math.min(d, frac * d)));
+          }
+        }
         if (Number.isFinite(t) && Number.isFinite(d) && d > 0) {
           syncMediaSessionPosition(t, d, stateRef.current.playbackRate);
           if (stateRef.current.currentTrack) {
@@ -993,7 +1058,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       } catch {
         // Ignore
       }
-    }, 250);
+    }, 500);
   }, [recordWatchProgress, stopYouTubePoll, syncMediaSessionPosition]);
 
   const pushToHistory = useCallback((track: UnifiedTrack) => {
@@ -1011,6 +1076,10 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       const startSeconds = options?.startSeconds || 0;
       const autoplay = options?.autoplay !== false;
       const seq = options?.seq;
+
+      if (seq !== undefined && seq !== playbackRequestIdRef.current) {
+        return false;
+      }
 
       stopYouTubeEngine();
       stopKeepAliveSession();
@@ -1072,9 +1141,17 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         if (equalizerEngine.isAttached()) {
           await equalizerEngine.resume();
         }
+        if (seq !== undefined && seq !== playbackRequestIdRef.current) {
+          audio.pause();
+          return false;
+        }
         await audio.play();
-        if (seq !== undefined && seq !== loadSeqRef.current) return false;
+        if (seq !== undefined && seq !== playbackRequestIdRef.current) {
+          audio.pause();
+          return false;
+        }
         if (options?.durationHint && options.durationHint > 0) {
+          stateRef.current.duration = options.durationHint;
           setDuration(options.durationHint);
         }
         setIsPlaying(true);
@@ -1082,7 +1159,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         setPlaybackError(null);
         return true;
       } catch (err) {
-        if (seq !== undefined && seq !== loadSeqRef.current) return false;
+        if (seq !== undefined && seq !== playbackRequestIdRef.current) return false;
         throw err;
       }
     },
@@ -1090,7 +1167,11 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const startYouTubeVideo = useCallback(
-    (videoId: string, startSeconds = 0, autoplay = true) => {
+    (videoId: string, startSeconds = 0, autoplay = true, seq?: number) => {
+      if (seq !== undefined && seq !== playbackRequestIdRef.current) {
+        return;
+      }
+
       stopHtmlAudio();
       clearBgResumeTimers();
       bgResumeAttemptsRef.current = 0;
@@ -1121,9 +1202,12 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           if (autoplay) {
             ytPlayerRef.current.playVideo();
             startKeepAliveSession();
-            startYouTubePoll();
+            if (document.visibilityState === 'visible') {
+              startYouTubePoll();
+            }
           } else {
             stopKeepAliveSession();
+            stopYouTubePoll();
             setIsPlaying(false);
             setIsBuffering(false);
           }
@@ -1143,6 +1227,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       startYouTubePoll,
       stopHtmlAudio,
       stopKeepAliveSession,
+      stopYouTubePoll,
     ]
   );
 
@@ -1163,20 +1248,28 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       .catch(() => {});
   }, []);
 
-  // Core engine loader: prioritizes lock-screen-safe native HTML5 audio in audio-only mode while supporting instant Video mode!
+  // Core engine loader: Single Audio Lock (playbackRequestIdRef + stopAllPlayers) prevents any race condition or overlapping audio!
   const loadAndPlayTrack = useCallback(
     async (track: UnifiedTrack) => {
-      const seq = ++loadSeqRef.current;
+      const reqId = ++playbackRequestIdRef.current;
       userPausedRef.current = false;
       autoSwitchedToBgAudioRef.current = false;
       bgResumeAttemptsRef.current = 0;
-      clearBgResumeTimers();
+
+      // Immediately silence BOTH HTML5 <audio> and YouTube IFrame synchronously before loading new source
+      stopAllPlayers();
 
       setPlaybackError(null);
+      stateRef.current.currentTime = 0;
+      stateRef.current.duration = track.duration || 0;
       setCurrentTime(0);
       setDuration(track.duration || 0);
+      setBuffered(0);
       setIsBuffering(true);
       pushToHistory(track);
+
+      // Force-refresh OS Lock-Screen Media Session metadata & action handlers immediately on track start
+      syncMediaSessionRef.current(track, true);
 
       // Kick off prefetch for the next track in queue
       const { queue: q, currentIndex: idx, repeatMode: rep, showYouTubeVideo: wantVideo } =
@@ -1196,7 +1289,8 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         // If user explicitly wants Video mode visible right now -> play YouTube IFrame immediately
         // AND pre-resolve native HTML5 audio in background so locking the screen hands off smoothly!
         if (wantVideo) {
-          startYouTubeVideo(videoId, 0, true);
+          if (reqId !== playbackRequestIdRef.current) return;
+          startYouTubeVideo(videoId, 0, true, reqId);
           if (!backgroundAudioCacheRef.current.has(track.id)) {
             resolveBackgroundAudio(track.title, track.artist, track.duration, 4500)
               .then((res) => {
@@ -1211,14 +1305,15 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         const cachedBg = backgroundAudioCacheRef.current.get(track.id);
         if (cachedBg && cachedBg !== 'none') {
           try {
+            if (reqId !== playbackRequestIdRef.current) return;
             await playHtmlAudioStream(cachedBg.audioUrl, {
-              seq,
+              seq: reqId,
               durationHint: cachedBg.duration || track.duration,
             });
             return;
           } catch {
-            if (seq !== loadSeqRef.current) return;
-            startYouTubeVideo(videoId, 0, true);
+            if (reqId !== playbackRequestIdRef.current) return;
+            startYouTubeVideo(videoId, 0, true, reqId);
             return;
           }
         }
@@ -1232,42 +1327,43 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
             track.duration,
             2600
           );
-          if (seq !== loadSeqRef.current) return;
+          if (reqId !== playbackRequestIdRef.current) return;
 
           if (resolved?.audioUrl) {
             backgroundAudioCacheRef.current.set(track.id, resolved);
             try {
               await playHtmlAudioStream(resolved.audioUrl, {
-                seq,
+                seq: reqId,
                 durationHint: resolved.duration || track.duration,
               });
               return;
             } catch {
-              if (seq !== loadSeqRef.current) return;
+              if (reqId !== playbackRequestIdRef.current) return;
             }
           } else {
             backgroundAudioCacheRef.current.set(track.id, 'none');
           }
         }
 
+        if (reqId !== playbackRequestIdRef.current) return;
         // Pure YouTube-only video (no separate audio stream found) -> play via YouTube IFrame + lock-screen protection
-        startYouTubeVideo(videoId, 0, true);
+        startYouTubeVideo(videoId, 0, true, reqId);
         return;
       }
 
       // Case 2: Spotify/iTunes catalog track whose preview is 30s -> auto-upgrade to FULL-LENGTH song!
       if (track.source === 'online' && track.isFullLength === false) {
-        // First try full-length lock-screen-safe HTML5 audio
         const cachedBg = backgroundAudioCacheRef.current.get(track.id);
         if (cachedBg && cachedBg !== 'none') {
           try {
+            if (reqId !== playbackRequestIdRef.current) return;
             await playHtmlAudioStream(cachedBg.audioUrl, {
-              seq,
+              seq: reqId,
               durationHint: cachedBg.duration || track.duration,
             });
             return;
           } catch {
-            if (seq !== loadSeqRef.current) return;
+            if (reqId !== playbackRequestIdRef.current) return;
           }
         }
 
@@ -1279,7 +1375,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
             track.duration,
             2600
           );
-          if (seq !== loadSeqRef.current) return;
+          if (reqId !== playbackRequestIdRef.current) return;
           if (resolvedBg?.audioUrl) {
             backgroundAudioCacheRef.current.set(track.id, resolvedBg);
             setQueue((prev) =>
@@ -1296,12 +1392,12 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
             );
             try {
               await playHtmlAudioStream(resolvedBg.audioUrl, {
-                seq,
+                seq: reqId,
                 durationHint: resolvedBg.duration || track.duration,
               });
               return;
             } catch {
-              if (seq !== loadSeqRef.current) return;
+              if (reqId !== playbackRequestIdRef.current) return;
             }
           } else {
             backgroundAudioCacheRef.current.set(track.id, 'none');
@@ -1311,13 +1407,14 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         // Next try full-length YouTube upgrade
         const cachedFull = fullLengthCacheRef.current.get(track.id);
         if (cachedFull) {
+          if (reqId !== playbackRequestIdRef.current) return;
           if (cachedFull.duration > 0) setDuration(cachedFull.duration);
-          startYouTubeVideo(cachedFull.youtubeId, 0, true);
+          startYouTubeVideo(cachedFull.youtubeId, 0, true, reqId);
           return;
         }
 
         const resolved = await resolveFullLengthVersion(track.title, track.artist);
-        if (seq !== loadSeqRef.current) return;
+        if (reqId !== playbackRequestIdRef.current) return;
 
         if (resolved?.youtubeId) {
           fullLengthCacheRef.current.set(track.id, resolved);
@@ -1334,7 +1431,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
                 : item
             )
           );
-          startYouTubeVideo(resolved.youtubeId, 0, true);
+          startYouTubeVideo(resolved.youtubeId, 0, true, reqId);
           return;
         }
         // If full-length lookup couldn't match, gracefully play preview audioUrl below
@@ -1352,7 +1449,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           } else {
             primeMainAudioGesture();
             const blob = await getLocalAudioBlob(fileKey);
-            if (seq !== loadSeqRef.current) return;
+            if (reqId !== playbackRequestIdRef.current) return;
             if (!blob) {
               stopHtmlAudio();
               setIsBuffering(false);
@@ -1367,6 +1464,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           }
         }
 
+        if (reqId !== playbackRequestIdRef.current) return;
         if (!resolvedSrc) {
           stopHtmlAudio();
           setIsBuffering(false);
@@ -1375,9 +1473,9 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           return;
         }
 
-        await playHtmlAudioStream(resolvedSrc, { seq, durationHint: track.duration });
+        await playHtmlAudioStream(resolvedSrc, { seq: reqId, durationHint: track.duration });
       } catch (err) {
-        if (seq !== loadSeqRef.current) return;
+        if (reqId !== playbackRequestIdRef.current) return;
         setIsBuffering(false);
         setIsPlaying(false);
         const msg =
@@ -1388,13 +1486,13 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       }
     },
     [
-      clearBgResumeTimers,
       playHtmlAudioStream,
       prefetchUpcomingTrack,
       primeMainAudioGesture,
       pushToHistory,
       showToast,
       startYouTubeVideo,
+      stopAllPlayers,
       stopHtmlAudio,
     ]
   );
@@ -1415,12 +1513,14 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       if (!ct?.youtubeId) return;
 
       if (show && eng === 'html5') {
+        const reqId = ++playbackRequestIdRef.current;
         const pos = audioRef.current?.currentTime || curTime || 0;
         setIsBuffering(playing);
-        startYouTubeVideo(ct.youtubeId, pos, playing);
+        startYouTubeVideo(ct.youtubeId, pos, playing, reqId);
       } else if (!show && eng === 'youtube') {
         const cachedBg = backgroundAudioCacheRef.current.get(ct.id);
         if (cachedBg && cachedBg !== 'none') {
+          const reqId = ++playbackRequestIdRef.current;
           let pos = curTime || 0;
           try {
             if (ytPlayerRef.current && ytReadyRef.current) {
@@ -1434,9 +1534,12 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
             startSeconds: pos,
             autoplay: playing,
             durationHint: cachedBg.duration || ct.duration,
+            seq: reqId,
           }).catch(() => {
-            // Stay cleanly on YouTube IFrame if HTML5 audio fails
-            startYouTubeVideo(ct.youtubeId!, pos, playing);
+            // Stay cleanly on YouTube IFrame if HTML5 audio fails and request is still current
+            if (reqId === playbackRequestIdRef.current) {
+              startYouTubeVideo(ct.youtubeId!, pos, playing, reqId);
+            }
           });
         }
       }
@@ -1513,6 +1616,11 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const onPlay = () => {
       if (isPrimingAudioRef.current) return;
+      // Strict Single Audio Lock: if YouTube is now the active source, silence rogue <audio> immediately
+      if (stateRef.current.activeEngine !== 'html5') {
+        audio.pause();
+        return;
+      }
       htmlBgResumeCountRef.current = 0;
       if (ytPlayerRef.current && ytReadyRef.current) {
         try {
@@ -1523,7 +1631,9 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       stopYouTubePoll();
       stopKeepAliveSession();
-      equalizerEngine.resume().catch(() => {});
+      if (equalizerEngine.isAttached()) {
+        equalizerEngine.resume().catch(() => {});
+      }
       setIsPlaying(true);
       setIsBuffering(false);
     };
@@ -1548,7 +1658,9 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
               audio.paused &&
               !audio.ended
             ) {
-              equalizerEngine.resume().catch(() => {});
+              if (equalizerEngine.isAttached()) {
+                equalizerEngine.resume().catch(() => {});
+              }
               audio.play().catch(() => {});
             }
           }, retryDelay);
@@ -1570,11 +1682,24 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         setIsBuffering(false);
       }
     };
+    const updateHtmlBuffered = () => {
+      if (isPrimingAudioRef.current || stateRef.current.activeEngine !== 'html5') return;
+      try {
+        if (audio.buffered && audio.buffered.length > 0) {
+          const end = audio.buffered.end(audio.buffered.length - 1);
+          if (Number.isFinite(end)) setBuffered(end);
+        }
+      } catch {
+        // Ignore
+      }
+    };
     const onTimeUpdate = () => {
       if (isPrimingAudioRef.current) return;
       if (stateRef.current.activeEngine === 'html5') {
         const pos = audio.currentTime || 0;
+        stateRef.current.currentTime = pos;
         setCurrentTime(pos);
+        updateHtmlBuffered();
         const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : stateRef.current.duration;
         if (dur > 0) {
           syncMediaSessionPosition(pos, dur, stateRef.current.playbackRate);
@@ -1588,6 +1713,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       if (isPrimingAudioRef.current) return;
       if (stateRef.current.activeEngine === 'html5') {
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          stateRef.current.duration = audio.duration;
           setDuration(audio.duration);
           syncMediaSessionPosition(
             pendingHtmlSeekRef.current ?? (audio.currentTime || 0),
@@ -1616,6 +1742,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     const onError = () => {
       if (isPrimingAudioRef.current) return;
       if (stateRef.current.activeEngine === 'html5' && audio.src) {
+        const activeReqId = playbackRequestIdRef.current;
         // If same-origin /api/music/stream proxy failed, retry once with direct external URL
         if (
           !directFallbackTriedRef.current &&
@@ -1633,7 +1760,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         // If this track has a YouTube video ID, seamlessly fall back to YouTube IFrame instead of erroring!
         if (ct?.youtubeId) {
           backgroundAudioCacheRef.current.set(ct.id, 'none');
-          startYouTubeVideo(ct.youtubeId, stateRef.current.currentTime || 0, true);
+          startYouTubeVideo(ct.youtubeId, stateRef.current.currentTime || 0, true, activeReqId);
           return;
         }
         setIsBuffering(false);
@@ -1646,6 +1773,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     audio.addEventListener('pause', onPause);
     audio.addEventListener('waiting', onWaiting);
     audio.addEventListener('canplay', onCanPlay);
+    audio.addEventListener('progress', updateHtmlBuffered);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('ended', onEnded);
@@ -1657,6 +1785,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('waiting', onWaiting);
       audio.removeEventListener('canplay', onCanPlay);
+      audio.removeEventListener('progress', updateHtmlBuffered);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('ended', onEnded);
@@ -1719,29 +1848,45 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           const YTState = window.YT?.PlayerState;
           if (!YTState) return;
           if (event.data === YTState.PLAYING) {
+            // Strict Single Audio Lock: if HTML5 <audio> is active, immediately silence late-loading YouTube iframe
+            if (stateRef.current.activeEngine !== 'youtube') {
+              try {
+                event.target.pauseVideo();
+              } catch {
+                // Ignore
+              }
+              return;
+            }
             stopHtmlAudio();
             bgResumeAttemptsRef.current = 0;
+            stateRef.current.isPlaying = true;
             setIsPlaying(true);
             setIsBuffering(false);
             setPlaybackError(null);
             const d = event.target.getDuration();
             const t = event.target.getCurrentTime();
             if (Number.isFinite(d) && d > 0) {
+              stateRef.current.duration = d;
               setDuration(d);
               syncMediaSessionPosition(Number.isFinite(t) ? t : 0, d, stateRef.current.playbackRate, true);
             }
             startKeepAliveSession();
-            startYouTubePoll();
+            if (document.visibilityState === 'visible') {
+              startYouTubePoll();
+            }
           } else if (event.data === YTState.PAUSED) {
             if (stateRef.current.activeEngine === 'youtube') {
-              // If the screen was just locked and YouTube auto-paused involuntarily, try handing off to native HTML5 audio or auto-resuming!
+              stopYouTubePoll();
+              // If the screen was just locked and YouTube auto-paused involuntarily, hand off to native HTML5 audio or auto-resume!
               if (document.hidden && !userPausedRef.current) {
                 const ct = stateRef.current.currentTrack;
+                const activeReqId = playbackRequestIdRef.current;
                 const cachedBg = ct ? backgroundAudioCacheRef.current.get(ct.id) : undefined;
                 if (ct && cachedBg && cachedBg !== 'none') {
                   autoSwitchedToBgAudioRef.current = true;
                   const ytPos = event.target.getCurrentTime?.() || stateRef.current.currentTime || 0;
                   playHtmlAudioStream(cachedBg.audioUrl, {
+                    seq: activeReqId,
                     startSeconds: ytPos,
                     autoplay: true,
                     durationHint: cachedBg.duration || ct.duration,
@@ -1771,6 +1916,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
                 }
               }
               stopKeepAliveSession();
+              stateRef.current.isPlaying = false;
               setIsPlaying(false);
               setIsBuffering(false);
             }
@@ -1780,6 +1926,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
             }
           } else if (event.data === YTState.ENDED) {
             if (stateRef.current.activeEngine === 'youtube') {
+              stopYouTubePoll();
               handleTrackEndedRef.current();
             }
           }
@@ -1788,14 +1935,14 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           if (stateRef.current.activeEngine !== 'youtube') return;
           const activeTrack = stateRef.current.currentTrack;
           const code = event.data;
-          const fallbackSeq = loadSeqRef.current;
+          const fallbackSeq = playbackRequestIdRef.current;
 
           // If YouTube blocks embedding (101/150) or fails, automatically try full-length HTML5 audio fallback
           if (activeTrack && (activeTrack.title || activeTrack.artist)) {
             setIsBuffering(true);
             resolveBackgroundAudio(activeTrack.title, activeTrack.artist, activeTrack.duration, 4500)
               .then(async (data) => {
-                if (fallbackSeq !== loadSeqRef.current) return;
+                if (fallbackSeq !== playbackRequestIdRef.current) return;
                 if (data?.audioUrl) {
                   backgroundAudioCacheRef.current.set(activeTrack.id, data);
                   await playHtmlAudioStream(data.audioUrl, {
@@ -1808,7 +1955,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
                 throw new Error('no-fallback');
               })
               .catch(() => {
-                if (fallbackSeq !== loadSeqRef.current) return;
+                if (fallbackSeq !== playbackRequestIdRef.current) return;
                 stopKeepAliveSession();
                 setIsBuffering(false);
                 setIsPlaying(false);
@@ -1841,10 +1988,11 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     startYouTubePoll,
     stopHtmlAudio,
     stopKeepAliveSession,
+    stopYouTubePoll,
     syncMediaSessionPosition,
   ]);
 
-  // Lock-screen / background tab visibility handler: keeps both HTML5 and YouTube playback alive!
+  // Lock-screen / background tab visibility handler: keeps both HTML5 and YouTube playback alive while halting UI polling when hidden!
   useEffect(() => {
     const onVisibilityChange = () => {
       const {
@@ -1856,6 +2004,9 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       } = stateRef.current;
 
       if (document.hidden) {
+        // Stop YouTube UI polling timer while screen is locked / tab is hidden
+        stopYouTubePoll();
+
         if (!playing || userPausedRef.current || !ct) return;
 
         // Keep Web AudioContext awake if EQ was attached
@@ -1872,7 +2023,8 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         }
 
         if (eng === 'youtube') {
-          // Priority 1: If we have a native HTML5 audio URL cached (e.g. user was watching Video mode), hand off seamlessly!
+          const activeReqId = playbackRequestIdRef.current;
+          // Priority 1 (Confirmed): Auto-switch to native HTML5 <audio> stream on screen lock so iOS/Android never stops sound!
           const cachedBg = backgroundAudioCacheRef.current.get(ct.id);
           if (cachedBg && cachedBg !== 'none') {
             autoSwitchedToBgAudioRef.current = true;
@@ -1886,6 +2038,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
               // Ignore
             }
             playHtmlAudioStream(cachedBg.audioUrl, {
+              seq: activeReqId,
               startSeconds: ytPos,
               autoplay: true,
               durationHint: cachedBg.duration || ct.duration,
@@ -1893,7 +2046,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
             return;
           }
 
-          // Priority 2: Pure YouTube-only video -> keep OS Media Session alive & staggered auto-resume checks at 100ms, 400ms, 1000ms
+          // Priority 2: Pure YouTube-only video -> NEVER call pauseVideo(); keep OS Media Session alive & run staggered auto-resume checks
           startKeepAliveSession();
           clearBgResumeTimers();
           bgResumeAttemptsRef.current = 0;
@@ -1941,7 +2094,13 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         ) {
           autoSwitchedToBgAudioRef.current = false;
           const pos = audioRef.current?.currentTime || curTime || 0;
-          startYouTubeVideo(ct.youtubeId, pos, playing);
+          startYouTubeVideo(ct.youtubeId, pos, playing, playbackRequestIdRef.current);
+          return;
+        }
+
+        // Restart visible-only 500ms YouTube polling if YouTube is actively playing
+        if (eng === 'youtube' && playing) {
+          startYouTubePoll();
         }
       }
     };
@@ -1950,7 +2109,14 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [clearBgResumeTimers, playHtmlAudioStream, startKeepAliveSession, startYouTubeVideo]);
+  }, [
+    clearBgResumeTimers,
+    playHtmlAudioStream,
+    startKeepAliveSession,
+    startYouTubePoll,
+    startYouTubeVideo,
+    stopYouTubePoll,
+  ]);
 
   const registerYouTubeHost = useCallback(
     (el: HTMLDivElement | null) => {
@@ -2089,14 +2255,16 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         stateRef.current.currentTrack?.id === track.id &&
         stateRef.current.activeEngine === 'html5'
       ) {
+        const reqId = ++playbackRequestIdRef.current;
         const pos = audioRef.current?.currentTime || stateRef.current.currentTime || 0;
-        startYouTubeVideo(track.youtubeId, pos, true);
+        stopHtmlAudio();
+        startYouTubeVideo(track.youtubeId, pos, true, reqId);
         return;
       }
 
       loadAndPlayTrack(track);
     },
-    [loadAndPlayTrack, playTrack, startYouTubeVideo]
+    [loadAndPlayTrack, playTrack, startYouTubeVideo, stopHtmlAudio]
   );
 
   const minimizeVideoToPiP = useCallback(() => {
@@ -2111,14 +2279,15 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const closeVideoPlayer = useCallback(() => {
+    ++playbackRequestIdRef.current;
     userPausedRef.current = true;
-    stopYouTubeEngine();
+    stopAllPlayers();
     stopKeepAliveSession();
     setIsPlaying(false);
     setShowYouTubeVideoState(false);
     stateRef.current.showYouTubeVideo = false;
     setVideoPlayerMode('none');
-  }, [stopKeepAliveSession, stopYouTubeEngine]);
+  }, [stopAllPlayers, stopKeepAliveSession]);
 
   const playQueue = useCallback(
     (tracks: UnifiedTrack[], startIndex = 0, shuffleStart = false) => {
@@ -2220,10 +2389,10 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   }, [pauseActiveEngine, resumeActiveEngine]);
 
   const stopPlayback = useCallback(() => {
+    ++playbackRequestIdRef.current;
     userPausedRef.current = true;
     autoSwitchedToBgAudioRef.current = false;
-    stopHtmlAudio();
-    stopYouTubeEngine();
+    stopAllPlayers();
     stopKeepAliveSession();
     setIsPlaying(false);
     setIsBuffering(false);
@@ -2234,8 +2403,9 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     setCurrentIndex(-1);
     setCurrentTime(0);
     setDuration(0);
+    setBuffered(0);
     setPlaybackError(null);
-  }, [stopHtmlAudio, stopKeepAliveSession, stopYouTubeEngine]);
+  }, [stopAllPlayers, stopKeepAliveSession]);
 
   // Equalizer actions
   const updateEqSettings = useCallback((patch: Partial<EqualizerSettings>) => {
@@ -2480,66 +2650,75 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   // Full Media Session API sync for Android & iOS lock-screen widget, artwork, scrubber, and transport controls
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
-      return;
-    }
-    if (!currentTrack) {
-      try {
-        navigator.mediaSession.playbackState = 'none';
-      } catch {
-        // Ignore
+  const syncMediaSession = useCallback(
+    (track: UnifiedTrack | null, playing: boolean) => {
+      if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+        return;
       }
-      return;
-    }
-    try {
-      const fallbackArt =
-        typeof window !== 'undefined'
-          ? `${window.location.origin}/pwa-512x512.png`
-          : '/pwa-512x512.png';
-      const artSrc = currentTrack.artwork || fallbackArt;
-      const artType = artSrc.endsWith('.png')
-        ? 'image/png'
-        : artSrc.endsWith('.webp')
-        ? 'image/webp'
-        : 'image/jpeg';
-
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: currentTrack.title,
-        artist: currentTrack.artist,
-        album: currentTrack.album || 'Sado',
-        artwork: [
-          { src: artSrc, sizes: '96x96', type: artType },
-          { src: artSrc, sizes: '192x192', type: artType },
-          { src: artSrc, sizes: '256x256', type: artType },
-          { src: artSrc, sizes: '512x512', type: artType },
-        ],
-      });
-      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', resumeActiveEngine);
-      navigator.mediaSession.setActionHandler('pause', pauseActiveEngine);
-      navigator.mediaSession.setActionHandler('stop', pauseActiveEngine);
-      navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
-      navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
-      navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
-          seek(details.seekTime);
+      if (!track) {
+        try {
+          navigator.mediaSession.playbackState = 'none';
+        } catch {
+          // Ignore
         }
-      });
-      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-        const offset = details.seekOffset || 10;
-        seek(Math.max(0, stateRef.current.currentTime - offset));
-      });
-      navigator.mediaSession.setActionHandler('seekforward', (details) => {
-        const offset = details.seekOffset || 10;
-        const maxDur = stateRef.current.duration || stateRef.current.currentTrack?.duration || 0;
-        const nextPos = stateRef.current.currentTime + offset;
-        seek(maxDur > 0 ? Math.min(maxDur, nextPos) : nextPos);
-      });
-    } catch {
-      // Ignore unsupported handlers on older browsers
-    }
-  }, [currentTrack, isPlaying, nextTrack, pauseActiveEngine, prevTrack, resumeActiveEngine, seek]);
+        return;
+      }
+      try {
+        const fallbackArt =
+          typeof window !== 'undefined'
+            ? `${window.location.origin}/pwa-512x512.png`
+            : '/pwa-512x512.png';
+        const artSrc = track.artwork || fallbackArt;
+        const artType = artSrc.endsWith('.png')
+          ? 'image/png'
+          : artSrc.endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg';
+
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: track.album || 'Sado',
+          artwork: [
+            { src: artSrc, sizes: '96x96', type: artType },
+            { src: artSrc, sizes: '192x192', type: artType },
+            { src: artSrc, sizes: '256x256', type: artType },
+            { src: artSrc, sizes: '512x512', type: artType },
+          ],
+        });
+        navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+        navigator.mediaSession.setActionHandler('play', resumeActiveEngine);
+        navigator.mediaSession.setActionHandler('pause', pauseActiveEngine);
+        navigator.mediaSession.setActionHandler('stop', pauseActiveEngine);
+        navigator.mediaSession.setActionHandler('nexttrack', nextTrack);
+        navigator.mediaSession.setActionHandler('previoustrack', prevTrack);
+        navigator.mediaSession.setActionHandler('seekto', (details) => {
+          if (typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+            seek(details.seekTime);
+          }
+        });
+        navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+          const offset = details.seekOffset || 10;
+          seek(Math.max(0, stateRef.current.currentTime - offset));
+        });
+        navigator.mediaSession.setActionHandler('seekforward', (details) => {
+          const offset = details.seekOffset || 10;
+          const maxDur = stateRef.current.duration || stateRef.current.currentTrack?.duration || 0;
+          const nextPos = stateRef.current.currentTime + offset;
+          seek(maxDur > 0 ? Math.min(maxDur, nextPos) : nextPos);
+        });
+      } catch {
+        // Ignore unsupported handlers on older browsers
+      }
+    },
+    [nextTrack, pauseActiveEngine, prevTrack, resumeActiveEngine, seek]
+  );
+
+  syncMediaSessionRef.current = syncMediaSession;
+
+  useEffect(() => {
+    syncMediaSession(currentTrack, isPlaying);
+  }, [currentTrack, isPlaying, syncMediaSession]);
 
   const addToQueue = useCallback(
     (track: UnifiedTrack) => {
@@ -2877,16 +3056,15 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     [setPlaybackRate, setShowYouTubeVideo, showToast]
   );
 
-  const value = useMemo<UnifiedPlayerContextValue>(
+  const stateValue = useMemo<PlayerStateContextValue>(
     () => ({
       queue,
       currentIndex,
       currentTrack,
       activeEngine,
+      activeSource: activeEngine,
       isPlaying,
       isBuffering,
-      currentTime,
-      duration,
       volume,
       isMuted,
       playbackRate,
@@ -2993,8 +3171,6 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       activeEngine,
       isPlaying,
       isBuffering,
-      currentTime,
-      duration,
       volume,
       isMuted,
       playbackRate,
@@ -3091,27 +3267,50 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     ]
   );
 
+  const timeValue = useMemo<PlayerTimeContextValue>(
+    () => ({
+      currentTime,
+      duration,
+      buffered,
+    }),
+    [currentTime, duration, buffered]
+  );
+
   return (
-    <UnifiedPlayerContext.Provider value={value}>
-      {/* DOM-attached audio elements ensure uninterrupted iOS Safari & Android Chrome lock-screen playback */}
-      <audio ref={audioRef} preload="auto" playsInline className="hidden" aria-hidden="true" />
-      <audio
-        ref={keepAliveAudioRef}
-        loop
-        preload="auto"
-        playsInline
-        className="hidden"
-        aria-hidden="true"
-      />
-      {children}
-    </UnifiedPlayerContext.Provider>
+    <PlayerStateContext.Provider value={stateValue}>
+      <PlayerTimeContext.Provider value={timeValue}>
+        {/* DOM-attached audio elements ensure uninterrupted iOS Safari & Android Chrome lock-screen playback */}
+        <audio ref={audioRef} preload="auto" playsInline className="hidden" aria-hidden="true" />
+        <audio
+          ref={keepAliveAudioRef}
+          loop
+          preload="auto"
+          playsInline
+          className="hidden"
+          aria-hidden="true"
+        />
+        {children}
+      </PlayerTimeContext.Provider>
+    </PlayerStateContext.Provider>
   );
 };
 
-export function useUnifiedPlayer(): UnifiedPlayerContextValue {
-  const ctx = useContext(UnifiedPlayerContext);
+export function usePlayerState(): PlayerStateContextValue {
+  const ctx = useContext(PlayerStateContext);
   if (!ctx) {
-    throw new Error('useUnifiedPlayer must be used inside UnifiedPlayerProvider');
+    throw new Error('usePlayerState must be used inside UnifiedPlayerProvider');
   }
   return ctx;
+}
+
+export function usePlayerTime(): PlayerTimeContextValue {
+  const ctx = useContext(PlayerTimeContext);
+  if (!ctx) {
+    throw new Error('usePlayerTime must be used inside UnifiedPlayerProvider');
+  }
+  return ctx;
+}
+
+export function useUnifiedPlayer(): PlayerStateContextValue {
+  return usePlayerState();
 }

@@ -19,7 +19,7 @@ import {
   Tv,
   X,
 } from 'lucide-react';
-import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
 import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { formatTime } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
@@ -38,8 +38,6 @@ export const VideoPlayerView: React.FC = () => {
     queue,
     isPlaying,
     isBuffering,
-    currentTime,
-    duration,
     playbackRate,
     togglePlay,
     nextTrack,
@@ -56,6 +54,7 @@ export const VideoPlayerView: React.FC = () => {
     registerFullVideoSlot,
     watchProgress,
   } = useUnifiedPlayer();
+  const { currentTime, duration, buffered } = usePlayerTime();
 
   const [isTheater, setIsTheater] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
@@ -81,6 +80,7 @@ export const VideoPlayerView: React.FC = () => {
   const isDownloading = Boolean(downloadingIds[currentTrack.id]);
   const effectiveDuration = duration || currentTrack.duration || 0;
   const progressPct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+  const bufferedPct = effectiveDuration > 0 ? Math.min(100, (buffered / effectiveDuration) * 100) : 0;
 
   const handleFullscreen = () => {
     try {
@@ -220,9 +220,15 @@ export const VideoPlayerView: React.FC = () => {
                   {formatTime(currentTime)}
                 </span>
                 <div className="relative flex-1 h-5 flex items-center">
-                  <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <div className="relative w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+                    {bufferedPct > progressPct && (
+                      <div
+                        className="absolute inset-y-0 left-0 bg-white/25 rounded-full"
+                        style={{ width: `${bufferedPct}%` }}
+                      />
+                    )}
                     <div
-                      className="h-full bg-[#FF0033] rounded-full"
+                      className="relative h-full bg-[#FF0033] rounded-full"
                       style={{ width: `${progressPct}%` }}
                     />
                   </div>

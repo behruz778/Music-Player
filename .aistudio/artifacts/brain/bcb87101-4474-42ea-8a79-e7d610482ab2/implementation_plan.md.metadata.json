@@ -1,6 +1,6 @@
 {
-  "summary":  "Implementation plan for upgrading Sado with a closed-by-default Liquid Glass Equalizer overlay featuring 10 Web Audio API presets and spatial Hall reverb, plus uninterrupted background/lock-screen playback and Keep Screen Awake support.",
-  "updatedAt":  "2026-12-12T10:39:48.173050807Z",
+  "summary":  "Implementation plan to fix four critical engineering issues in Sado: splitting player state vs. high-frequency time contexts for smooth 60fps performance, hardening iOS/Android background and lock-screen playback, enforcing a synchronous single-audio playback lock to eliminate overlapping streams, and adding native pull-to-refresh to the main YouTube feed.",
+  "updatedAt":  "2026-12-12T15:26:42.715101686Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

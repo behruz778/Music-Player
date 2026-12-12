@@ -181,6 +181,17 @@ class SadoEqualizerEngine {
   private wetGain: GainNode | null = null;
   private reverbFeedbackGain: GainNode | null = null;
   private currentSettings: EqualizerSettings = loadEqualizerSettings();
+  private visibilityBound = false;
+
+  private ensureVisibilityResumeListener(): void {
+    if (this.visibilityBound || typeof document === 'undefined') return;
+    this.visibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    });
+  }
 
   public attachToAudioElement(audioEl: HTMLAudioElement): boolean {
     if (typeof window === 'undefined') return false;
@@ -201,6 +212,7 @@ class SadoEqualizerEngine {
             this.ctx.resume().catch(() => {});
           }
         };
+        this.ensureVisibilityResumeListener();
       }
 
       if (!this.sourceNode || this.connectedEl !== audioEl) {

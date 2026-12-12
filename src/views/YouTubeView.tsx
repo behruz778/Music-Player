@@ -12,6 +12,7 @@ import {
   MoreVertical,
   Play,
   Radio,
+  RefreshCw,
   Search,
   Sliders,
   Sparkles,
@@ -87,6 +88,14 @@ export const YouTubeView: React.FC = () => {
   const [activeChip, setActiveChip] = useState<FeedChipId>('all');
   const [feedVideos, setFeedVideos] = useState<UnifiedTrack[]>(MAIN_YOUTUBE_TRACKS.slice(0, 12));
   const [isLoadingFeed, setIsLoadingFeed] = useState(false);
+
+  // Pull-to-Refresh state (main YouTube feed & category chips only)
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const pullStartYRef = useRef<number | null>(null);
+  const pullStartXRef = useRef<number | null>(null);
+  const pullActiveRef = useRef(false);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Expandable 300ms debounced search bar
   const [searchOpen, setSearchOpen] = useState(false);
@@ -239,6 +248,95 @@ export const YouTubeView: React.FC = () => {
   };
 
   const isShowingSearch = searchQuery.trim().length > 0;
+  const canPullToRefresh =
+    !isShowingSearch &&
+    activeChip !== 'subscriptions' &&
+    activeChip !== 'watch_later' &&
+    activeChip !== 'yt_liked';
+
+  const getScrollTop = useCallback(() => {
+    const scrollEl = rootRef.current?.closest('main');
+    return scrollEl ? scrollEl.scrollTop : window.scrollY;
+  }, []);
+
+  const triggerPullRefresh = useCallback(async () => {
+    if (!canPullToRefresh || isRefreshing) return;
+    const targetCategory = activeChip as YouTubeCategory;
+    setIsRefreshing(true);
+    setPullDistance(56);
+    try {
+      const fresh = await fetchLiveYouTubeTrending(targetCategory, true);
+      if (fresh.length > 0) {
+        setFeedVideos(fresh);
+      }
+    } finally {
+      setIsRefreshing(false);
+      setPullDistance(0);
+    }
+  }, [activeChip, canPullToRefresh, isRefreshing]);
+
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (!canPullToRefresh || isRefreshing || e.touches.length !== 1) return;
+      if (getScrollTop() > 0) return;
+      pullStartYRef.current = e.touches[0].clientY;
+      pullStartXRef.current = e.touches[0].clientX;
+      pullActiveRef.current = true;
+    },
+    [canPullToRefresh, getScrollTop, isRefreshing]
+  );
+
+  const handleTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      if (
+        !pullActiveRef.current ||
+        pullStartYRef.current === null ||
+        pullStartXRef.current === null ||
+        isRefreshing
+      ) {
+        return;
+      }
+
+      if (getScrollTop() > 0) {
+        pullActiveRef.current = false;
+        setPullDistance(0);
+        return;
+      }
+
+      const deltaY = e.touches[0].clientY - pullStartYRef.current;
+      const deltaX = Math.abs(e.touches[0].clientX - pullStartXRef.current);
+
+      // Ignore horizontal swipes (category chips / iOS edge back)
+      if (deltaX > Math.abs(deltaY) * 1.15 && deltaX > 10) {
+        pullActiveRef.current = false;
+        setPullDistance(0);
+        return;
+      }
+
+      if (deltaY <= 0) {
+        setPullDistance(0);
+        return;
+      }
+
+      const damped = Math.min(112, Math.round(deltaY * 0.55));
+      setPullDistance(damped);
+    },
+    [getScrollTop, isRefreshing]
+  );
+
+  const handleTouchEnd = useCallback(() => {
+    if (!pullActiveRef.current) return;
+    pullActiveRef.current = false;
+    pullStartYRef.current = null;
+    pullStartXRef.current = null;
+
+    if (pullDistance > 70 && canPullToRefresh && !isRefreshing) {
+      void triggerPullRefresh();
+    } else {
+      setPullDistance(0);
+    }
+  }, [canPullToRefresh, isRefreshing, pullDistance, triggerPullRefresh]);
+
   const displayedVideos = isShowingSearch
     ? searchResults
     : activeChip === 'watch_later'
@@ -246,7 +344,14 @@ export const YouTubeView: React.FC = () => {
     : feedVideos;
 
   return (
-    <div className="space-y-4 pb-8">
+    <div
+      ref={rootRef}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      className="space-y-4 pb-8"
+    >
       {/* ================================================================
           Clean YouTube Dark Top Header with Universal Safe-Area Support
          ================================================================ */}
@@ -442,6 +547,38 @@ export const YouTubeView: React.FC = () => {
           </div>
         )}
       </header>
+
+      {/* Pull-to-Refresh Compact Top Indicator (Main Feed & Category Chips Only) */}
+      {canPullToRefresh && (pullDistance > 10 || isRefreshing) && (
+        <div
+          className="flex items-center justify-center overflow-hidden transition-[height,opacity] duration-150"
+          style={{
+            height: `${isRefreshing ? 48 : Math.min(76, Math.max(0, pullDistance - 8))}px`,
+            opacity: isRefreshing ? 1 : Math.min(1, pullDistance / 52),
+          }}
+          aria-live="polite"
+        >
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#16161B] border border-white/[0.12] shadow-lg text-xs font-semibold text-neutral-200">
+            {isRefreshing ? (
+              <>
+                <Loader2 size={14} className="animate-spin text-[#FF2D55]" />
+                <span>Yangilanmoqda...</span>
+              </>
+            ) : (
+              <>
+                <RefreshCw
+                  size={14}
+                  className={`transition-colors ${
+                    pullDistance > 70 ? 'text-[#FF2D55]' : 'text-neutral-400'
+                  }`}
+                  style={{ transform: `rotate(${Math.min(360, pullDistance * 3)}deg)` }}
+                />
+                <span>{pullDistance > 70 ? 'Yangilash uchun qo‘yib yuboring' : 'Yangilash uchun torting'}</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Search Status Row */}
       {isShowingSearch && (
@@ -747,7 +884,11 @@ const VideoFeedCard: React.FC<VideoFeedCardProps> = React.memo(
     const channelInitial = (video.artist || 'Y').trim().charAt(0).toUpperCase();
 
     return (
-      <article className="group flex flex-col rounded-2xl bg-[#121215] border border-white/[0.07] hover:border-white/[0.14] transition-colors overflow-visible">
+      <article
+        className={`${
+          menuOpen ? '' : 'sado-feed-card '
+        }group flex flex-col rounded-2xl bg-[#121215] border border-white/[0.07] hover:border-white/[0.14] transition-colors overflow-visible`}
+      >
         {/* 16:9 Thumbnail Container */}
         <div
           role="button"

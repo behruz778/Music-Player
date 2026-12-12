@@ -16,7 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
 import { formatTime } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
 
@@ -26,8 +26,6 @@ export const GlobalPlayerBar: React.FC = () => {
     videoPlayerMode,
     isPlaying,
     isBuffering,
-    currentTime,
-    duration,
     volume,
     isMuted,
     isShuffle,
@@ -51,6 +49,7 @@ export const GlobalPlayerBar: React.FC = () => {
     isQueueOpen,
     setIsQueueOpen,
   } = useUnifiedPlayer();
+  const { currentTime, duration } = usePlayerTime();
 
   // Mutually exclusive: hide Music Mini-Player whenever YouTube Video or PiP is active!
   if (!currentTrack || videoPlayerMode !== 'none') return null;

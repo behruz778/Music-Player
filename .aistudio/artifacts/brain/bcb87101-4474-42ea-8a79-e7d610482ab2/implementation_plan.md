@@ -1,124 +1,93 @@
-# Sado: On-Demand Equalizer & Uninterrupted Background Playback Plan
+# Sado — 4 ta Kritik Muammoni Tuzatish Rejasi
 
-Upgrades **Sado** with a strictly closed-by-default **Liquid Glass Equalizer** sheet powered by a 5-band Web Audio API filter and spatial reverb engine (with 10 exact presets), alongside hardened **lock-screen & background playback** for both local audio and YouTube video plus an optional **Keep Screen Awake** toggle.
+Ushbu reja ilovadagi to‘rtta asosiy texnik muammoni — **interfeys qotishi**, **ekran qulflanganda audio o‘chib qolishi**, **bir vaqtda 2 ta qo‘shiq aralashib ketishi** va **YouTube lentasida pull-to-refresh yo‘qligini** tubdan bartaraf etishga qaratilgan.
+
+## Foydalanuvchi Tasdiqlagan Qarorlar
 
 > [!IMPORTANT]
-> **Confirmed Product Decisions**
-> - **Equalizer Navigation Behavior**: Tapping the Equalizer button anywhere (Bottom Nav, Desktop Sidebar, Header, Mini-Player, or Now Playing) opens the **Liquid Glass Equalizer sheet directly over the current screen**, preserving scroll position and active tabs instead of navigating to a separate page.
-> - **Hall Preset & Spatial Reverb Control**: Selecting **Hall** automatically activates a subtle concert-hall reverb/echo mix (`45%`), and users also get a dedicated **manual Reverb slider** (`0%–100%`) to fine-tune spatial ambience on any preset.
-> - **Keep Screen Awake (`navigator.wakeLock`)**: Holds the screen wake lock **only while audio or video is actively playing** and the toggle is enabled in Settings; automatically releases on pause, stop, or toggle-off, and cleanly re-acquires when returning to the app during active playback.
+> Quyidagi asosiy qarorlar sizning javoblaringiz asosida tasdiqlandi va amalga oshirishda ustuvor hisoblanadi.
+
+- **Mobil Liquid Glass optimallashtirish**: Mobil ekranlarda (`< 1024px`) yengil shisha effekti (`blur(12px)`) faqat suzuvchi pastki dock va mini-pleyerga qo‘llaniladi; yopishqoq sarlavhalar va kartochkalarda og‘ir GPU blur o‘rniga tezkor shaffof qora fon ishlatiladi.
+- **YouTube Pull-to-Refresh qamrovi**: Pastga tortib yangilash faqat asosiy YouTube lentasi va kategoriya chiplarini keshni chetlab o‘tgan holda (`forceRefresh: true`) qayta yuklaydi.
+- **Ekran qulflanganda YouTube fon rejimi**: Video ko‘rayotgan paytda telefon ekrani qulflansa, uzluksiz ijroni ta’minlash uchun avtomatik ravishda to‘g‘ridan-to‘g‘ri HTML5 audio oqimga o‘tadi va ekran qayta ochilganda video holatiga ravon qaytadi.
 
 ---
 
-## 1. Overview & Core Concept
+## 1. Umumiy Maqsad va Foydalanuvchi Qiymati
 
-This upgrade strengthens two core pillars of a daily-driver music and video player:
-
-1. **Zero-Clutter On-Demand Sound Sculpting**:
-   - The Equalizer is strictly hidden by default (`isEqOpen = false`) and never rendered inline on the Music Library or YouTube feed.
-   - Users summon it on demand from any screen as a tactile Liquid Glass overlay, adjust 5 frequency bands (`60Hz`, `230Hz`, `910Hz`, `3.6kHz`, `14kHz`) or tap any of **10 curated acoustic presets**, feel instant audio feedback via Web Audio API, and dismiss it seamlessly back to their exact browsing state.
-2. **Uninterrupted Background & Lock-Screen Continuity**:
-   - Local audio tracks and YouTube playback stay alive across screen locks, app switches, and minimized browser tabs through a persistent root media controller, full `navigator.mediaSession` lock-screen metadata and transport actions, a silent audio keep-alive channel tied to active YouTube playback, involuntary-suspension recovery, and optional playback-scoped screen wake lock.
+- **Nima o‘zgaradi**: Ilova har soniyada barcha ekranlarni qayta chizishni to‘xtatadi, mobil brauzerlarda 60fps silliq skrollga o‘tadi, ekran qulflanganda (iOS va Android) musiqani uzluksiz davom ettiradi, tezkor trek almashtirishda ikki ovozning ustma-ust tushishini 100% yo‘qotadi va YouTube lentasini bir barmoq bilan pastga tortib yangilash imkonini beradi.
+- **Kimlar uchun**: Mobil PWA (iPhone Safari, Android Chrome) hamda kompyuterda Sado orqali musiqa va YouTube tinglovchi barcha foydalanuvchilar uchun.
+- **Asosiy foyda**: Batareya va protsessor yuklamasi keskin kamayadi, pleyer ishonchliligi nativ mobil ilova darajasiga ko‘tariladi.
 
 ---
 
-## 2. User Experience & Visual Design
+## 2. Foydalanuvchi Tajribasi va Interfeys Dizayni
 
-### Aesthetic & Liquid Glass Craft
-- **Palette & Surfaces**: Continues Sado's OLED dark base (`#0A0A0C` to `#121215`), crisp white typography, warm amber (`#FF9F0A`) accents for active audio controls, and Liquid Glass surfaces (`rgba(28, 28, 32, 0.58)` with `backdrop-filter: blur(28px) saturate(190%)`, luminous top specular highlight, and `1px solid rgba(255, 255, 255, 0.16)` rim) strictly scoped to floating overlays and bars.
-- **Responsive Presentation**:
-  - **Mobile (`< 768px`)**: Slide-up **Liquid Glass Bottom Sheet** (`rounded-t-3xl`) with an interactive top drag handle (supports swipe-down gesture to dismiss), dark frosted backdrop click-to-close, safe-area bottom padding, and an explicit `44x44px` Close (`X`) button in the top-right header.
-  - **Desktop & Tablet (`>= 768px`)**: Centered **Liquid Glass Modal** (`max-w-2xl rounded-3xl`) with smooth scale/fade entrance, backdrop click-to-close, `Escape` key dismissal, and an explicit Close (`X`) button.
-- **Touch Ergonomics**: All preset chips, Master EQ ON/OFF switch, Reset button, Close button, and slider handles maintain generous `>= 44px` touch targets for comfortable one-handed thumb operation.
-
-### Equalizer Sheet Flow & Controls
-- **Header Row**: Title, Master **EQ ON/OFF** pill switch (visually dims curves and true-bypasses audio when OFF), **Reset** button (snaps to Flat with 0% reverb), and **Close (`X`)** button.
-- **Live Animated Frequency Curve**: Smooth SVG spline reflecting the 5 frequency bands in real time, glowing warm amber when enabled and neutral muted slate when bypassed.
-- **10 Clickable Presets Grid**: One-tap selection smoothly animates all 5 vertical band sliders and updates Web Audio gains immediately:
-  - **Flat** `[0, 0, 0, 0, 0]`
-  - **Bass Boost** `[+8, +5, 0, +1, +2]`
-  - **Hall** `[+3, +2, 0, +3, +4]` *(activates subtle concert-hall reverb)*
-  - **Pop** `[-1, +3, +5, +3, -1]`
-  - **Rock** `[+5, +3, -2, +4, +6]`
-  - **Jazz** `[+3, +2, -1, +3, +4]`
-  - **Hip-Hop** `[+7, +4, 0, +2, +4]`
-  - **Electronic / Club** `[+6, +4, +1, +4, +5]`
-  - **Vocal** `[-2, +1, +6, +4, +1]`
-  - **Classical** `[+4, +2, -1, +3, +5]`
-- **5-Band Vertical Sliders**: `60Hz`, `230Hz`, `910Hz`, `3.6kHz`, `14kHz` (`-12dB` to `+12dB`) with smooth animated track fills and live dB readouts. Moving any slider manually transitions the active badge to **Custom**.
-- **Spatial & Dynamics Strip**:
-  - **Hall / Reverb Slider** (`0%–100%`) with subtle acoustic space indicator.
-  - **Bass Boost** and **Preamp** fine-tune sliders.
-  - Compact **Sleep Timer** quick-select strip so users keep full audio session controls in one cohesive overlay.
-- **Settings Screen Addition**: New **"Ekranni uyg‘oq saqlash" (Keep Screen Awake)** toggle with clear Uzbek helper text noting it only holds the screen awake while media is actively playing (and graceful fallback note on browsers without Wake Lock support).
-
-### Entry Points (Zero Inline Rendering)
-- Floating Mobile Bottom Dock & Desktop Sidebar **EQ** button (opens sheet over active screen).
-- Header **EQ** quick button in Music Library and YouTube views.
-- **Now Playing** full-screen overlay & desktop mini-player **EQ** shortcut.
-- Strictly **never** rendered inline inside Music Library or YouTube feeds.
+- **Asosiy oqimlar**:
+  1. **Silliq ro‘yxat va tezkor ijro**: Foydalanuvchi musiqa kutubxonasi yoki YouTube lentasini skroll qilayotganda faqat mini-pleyer va vaqt chizig‘i yangilanadi — ro‘yxatdagi yuzlab treklar qaytadan render bo‘lmaydi.
+  2. **Birgina faol ovoz oqimi**: Foydalanuvchi ketma-ket 5 ta trekka tez bosganda ham eski so‘rovlar darhol bekor qilinadi va faqat eng oxirgi tanlangan trek eshitiladi.
+  3. **Ekran qulfi va fon ijrosi**: Ekran o‘chirilganda qulf ekranida trek nomi, ijrochi, albom muqovasi hamda Play/Pause/Oldingi/Keyingi/Seek tugmalari to‘liq ishlaydi; Ekvalayzer o‘chiq yoki Flat bo‘lsa ovoz to‘g‘ridan-to‘g‘ri nativ audio kanalidan uzilmay o‘tadi.
+  4. **YouTube Pull-to-Refresh**: Asosiy YouTube lentasining eng yuqorisida (`scrollTop <= 0`) barmoq bilan pastga `70px` dan ortiq tortilganda yuqorida ixcham aylanuvchi indikator paydo bo‘ladi; qo‘yib yuborilganda joriy kategoriya keshni chetlab o‘tib jonli serverdan qayta yuklanadi va sahifa butunlay reload bo‘lib ketmaydi.
+- **Vizual tizim va tezlik**:
+  - Mavjud OLED qora (`#0A0A0C`) va Liquid Glass estetikasi to‘liq saqlanadi.
+  - Mobil qurilmalarda og‘ir `backdrop-filter` qatlamlari faqat dock va suzuvchi pleyerda yengil `12px` blur bilan cheklanadi; desktopda (`>= 1024px`) to‘liq shisha effekti qoladi.
+  - Trek qatorlari va video kartochkalariga `content-visibility: auto` qo‘shilib, ekrandan tashqaridagi elementlar uchun brauzer layout xarajati kamaytiriladi.
+  - Sahifa ildizida `overscroll-behavior-y: contain` yoqilib, brauzerning standart to‘liq sahifa yangilash (native browser reload) harakati bloklanadi.
 
 ---
 
-## 3. Key Product Decisions & Trade-Offs
+## 3. Asosiy Muhandislik Qarorlari va Tanlovlar
 
-- **Overlay Sheet vs. Full-Page EQ Route**: Making Equalizer a global overlay rather than a separate navigation tab lets users tweak bass, vocals, or Hall reverb while watching a YouTube video or scrolling their Music Library without losing playback context or scroll position.
-- **Feedback-Damped Dual-Tap Delay vs. Heavy Impulse Convolver**: Using a lightweight `DelayNode` stereo/dual-tap reflection network with a lowpass damping filter and capped feedback (`<= 0.42`) produces a warm, musical concert-hall sheen with zero network asset downloads, instant real-time slider response, and negligible mobile CPU/battery overhead.
-- **True Bypass When EQ is OFF**: Rather than disconnecting audio nodes (which can cause audible clicks or drop stream routing on mobile Safari/Chrome), toggling EQ OFF ramps all 5 filter gains and bass boost to `0dB`, preamp to `1.0`, and spatial wet mix to `0.0` over `40ms` via `setTargetAtTime`.
-- **Safe Legacy Preset Migration**: Any previously saved Equalizer state in `localStorage` (such as earlier `'electronic'` or `'club'` IDs or missing `reverb` values) is automatically normalized to the updated 10-preset schema on startup without resetting user preferences.
-- **Browser Background Limitations Honored Gracefully**: Mobile OSes can still aggressively suspend cross-origin YouTube iframes on deep screen lock; pairing `playsinline: 1` + `enablejsapi: 1`, the silent looping `<audio>` Media Session anchor, involuntary-pause auto-resume listeners, and existing native audio background handoff provides maximum resilience across iOS Safari, Android Chrome, and installed PWAs.
+- **Kontekstni ikkiga ajratish (State vs. Time)**
+  - *Tanlangan yondashuv*: Pleyer holatini ikkita mustaqil React kontekstiga ajratish — **PlayerStateContext** (joriy trek, ijro holati, navbat, manba, boshqaruv funksiyalari) va **PlayerTimeContext** (faqat `currentTime`, `duration`, `buffered`).
+  - *Nima uchun*: Oldin har 250ms da `currentTime` o‘zgarganda butun ilova (barcha view va trek satrlari) qayta chizilib qotishga sabab bo‘layotgan edi. Endi faqat progress bar va vaqt ko‘rsatadigan 4 ta pleyer komponenti `PlayerTimeContext` ga obuna bo‘ladi.
+  - *Muqobillar*: Tashqi state kutubxonasi (Zustand/Redux) qo‘shish — keraksiz bog‘liqlik va katta qayta yozish talab qilgani uchun minimal diff beruvchi React Context ajratish tanlandi.
+
+- **YouTube vaqt so‘rovini 500ms ga optimallashtirish**
+  - *Tanlangan yondashuv*: YouTube vaqtini o‘qish faqat `isPlaying === true` VA `document.visibilityState === 'visible'` bo‘lgandagina har `500ms` da `setInterval` orqali ishlaydi; pauzada yoki ekran yopilganda taymer to‘liq to‘xtaydi.
+  - *Nima uchun*: Fon holatida va pauzada CPU uyg‘onishlarini nolga tushiradi.
+
+- **Sinxron Yagona Audio Qulfi (Single Audio Lock)**
+  - *Tanlangan yondashuv*: Monotonik o‘suvchi `playbackRequestIdRef` + sinxron `stopAllPlayers()` (`audio.pause(); audio.currentTime = 0;` hamda `ytPlayer.pauseVideo(); ytPlayer.stopVideo();`) + har bir `await` oldidan va keyin `reqId` tekshiruvi + ikkala dvigatel `onPlay` hodisalarida qarama-qarshi dvigatelni majburiy pauza qilish.
+  - *Nima uchun*: Asinxron audio/YouTube yuklash paytida foydalanuvchi boshqa trekka o‘tsa, eski `Promise` kechikib kelib ikkinchi ovozni yoqib yuborishining (race condition) oldini 100% oladi.
+
+- **Nativ HTML5 Audio Ustuvorligi (iOS/Android Background)**
+  - *Tanlangan yondashuv*: EQ Off yoki Flat holatda `<audio>` elementi `AudioContext` ga ulanmaydi. Faqat foydalanuvchi EQ preset yoki qo‘lda o‘zgartirish kiritgandagina ulanadi; shuningdek ekvalayzer dvigatelining o‘zida `visibilitychange` orqali `suspended` bo‘lgan `AudioContext` avtomatik `resume()` qilinadi.
+  - *Nima uchun*: iOS Safari ekran qulflanganda `AudioContext` ni to‘xtatib qo‘yadi, lekin ulanmagan nativ `<audio>` oqimini uzluksiz davom ettiradi.
 
 ---
 
-## 4. Technical Architecture & Data Strategy
-
-### Web Audio API 5-Band + Spatial Reverb Graph
-All local/streamed `<audio>` playback routes through a single persistent `AudioContext` graph with smooth `40ms` parameter ramping (`setTargetAtTime`) to eliminate zipper noise when switching presets or dragging sliders:
+## 4. Texnik Arxitektura va Ma’lumotlar Oqimi
 
 ```
-Persistent <audio playsInline preload="auto">
-  │
-  ▼
-MediaElementAudioSourceNode
-  │
-  ▼
-LowShelf Bass Boost ──► 5x BiquadFilterNode (60Hz · 230Hz · 910Hz · 3.6kHz · 14kHz)
-  │
-  ▼
-Preamp GainNode
-  ├──────────────────────────────────────────► Dry GainNode (1.0) ───────────┐
-  │                                                                          │
-  └─► Pre-Delay (28ms)                                                       ├─► AudioDestination
-        ├──► Delay Tap L (42ms) ──┐                                          │
-        ├──► Delay Tap R (63ms) ──┼──► Lowpass Damping (3.2kHz) ──► Wet Gain ┘
-        └──◄── Feedback Gain (capped ≤ 0.40, prevents oscillation) ◄──┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                      UnifiedPlayerProvider                           │
+│  • Single Audio Lock (playbackRequestIdRef + stopAllPlayers())       │
+│  • Persistent <audio> (Lazy Web Audio EQ) + Persistent YouTube       │
+│  • MediaSession API (Metadata + ActionHandlers + PlaybackState)      │
+│  • Visibility Guard (Auto Audio Handoff + 500ms Visible-Only Poll)   │
+└───────────────┬─────────────────────────────────────┬────────────────┘
+                │                                     │
+                ▼                                     ▼
+┌─────────────────────────────────┐   ┌────────────────────────────────┐
+│       PlayerStateContext        │   │       PlayerTimeContext        │
+│  (currentTrack, isPlaying,      │   │  (currentTime, duration,       │
+│   queue, activeSource, controls)│   │   buffered — 500ms/timeupdate) │
+└───────────────┬─────────────────┘   └───────────────┬────────────────┘
+                │                                     │
+   ┌────────────┴─────────────┐                       ▼
+   ▼                          ▼       ┌────────────────────────────────┐
+┌──────────────────┐  ┌─────────────┐ │  Vaqt va Progress Bar UI (4)   │
+│ Views & Overlays │  │ Memoized    │ │  • Global Mini/Desktop Bar     │
+│ • YouTube Feed   │  │ TrackRow    │ │  • Now Playing Waveform        │
+│   (Pull-Refresh) │  │ (only re-   │ │  • Full Video Player Scrubber  │
+│ • Music Library  │  │  renders on │ │  • Floating Video PiP Bar      │
+│ • Playlists / EQ │  │  isActive/  │ └────────────────────────────────┘
+└──────────────────┘  │  isPlaying) │
+                      └─────────────┘
 ```
 
-### Background Playback, Media Session & Wake Lock Lifecycle
-A single root media controller owns the persistent `<audio>` element, the persistent YouTube IFrame (`playsinline: 1`, `enablejsapi: 1`), the silent keep-alive `<audio loop>` channel, `navigator.mediaSession`, and the `WakeLockSentinel`:
-
-```
-User / Lock-Screen / Headset Action
-  │
-  ▼
-Root Unified Media Controller (never pauses on visibilitychange)
-  ├── Local / Online Audio ──► Persistent <audio playsInline preload="auto">
-  │                            + Auto-resume AudioContext on gesture/play
-  │
-  ├── YouTube Playback ──────► Persistent YouTube IFrame (playsinline=1, enablejsapi=1)
-  │                            + Silent <audio loop> Keep-Alive Anchor
-  │                            + Auto-Resume Listener on involuntary screen-lock pause
-  │
-  ├── Media Session API ─────► Live MediaMetadata (title, artist, artwork)
-  │                            + playbackState ('playing' | 'paused') + PositionState
-  │                            + Handlers: play, pause, previoustrack, nexttrack, seekto
-  │
-  └── Screen Wake Lock ──────► Acquire ONLY when: keepScreenAwake && isPlaying && !hidden
-                               Release on: pause | stop | toggle OFF | unmount
-                               Re-acquire on: visibilitychange (returning while playing)
-```
-
-### State & Persistence Strategy
-- **Overlay State**: `isEqOpen` lives in root media context, initialized strictly to `false` on every app load (never persisted open).
-- **Equalizer Persistence (`localStorage`)**: Saves `enabled`, `preset` (one of the 10 preset IDs or `custom`), `bands` (5 dB values), `reverb` (`0.0–1.0`), `bassBoost`, and `preamp`, with safe schema validation and fallback defaults.
-- **Settings Persistence (`localStorage`)**: Adds `keepScreenAwake` (default `false`) alongside existing audio and background playback preferences.
+- **State va sinxronizatsiya oqimi**:
+  - **Trek tanlanganda**: `playbackRequestIdRef` oshiriladi → `stopAllPlayers()` ikkala dvigatelni sinxron to‘xtatadi → `navigator.mediaSession.metadata` va barcha `setActionHandler` lar majburiy yangilanadi → asinxron manba yuklanishidan oldin va keyin `reqId` mosligi tekshiriladi → faol dvigatel ishga tushganda `playbackState` sinxronlanadi va ikkinchi dvigatel qulflanadi.
+  - **Trek qatori optimallashtirilishi**: Har bir qator memoizatsiya qilinib, faqat o‘zining `isActive`, `isPlaying`, `liked` yoki `isDownloading` holati o‘zgargandagina qayta render bo‘ladi.
+  - **YouTube Pull-to-Refresh oqimi**: Scroll konteyner `scrollTop <= 0` holatida pastga tortish masofasi o‘lchanadi (`0–110px`, slayd qarshiligi bilan) → `> 70px` da indikator faollashadi → barmoq qo‘yib yuborilganda joriy kategoriya keshini chetlab o‘tuvchi (`forceRefresh: true`) so‘rov yuboriladi va yangi ro‘yxat bilan lenta yangilanadi.

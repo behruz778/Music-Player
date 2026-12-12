@@ -643,14 +643,21 @@ function writeYtCache<T>(key: string, value: T, ttlMs = YT_CACHE_TTL_MS): void {
 }
 
 export async function fetchLiveYouTubeTrending(
-  category: YouTubeCategory
+  category: YouTubeCategory,
+  forceRefresh = false
 ): Promise<UnifiedTrack[]> {
   const cacheKey = `trending:${category}`;
-  const cached = readYtCache<UnifiedTrack[]>(cacheKey);
-  if (cached && cached.length > 0) return cached;
+  if (!forceRefresh) {
+    const cached = readYtCache<UnifiedTrack[]>(cacheKey);
+    if (cached && cached.length > 0) return cached;
+  }
 
   try {
-    const res = await fetch(`/api/youtube/trending?category=${encodeURIComponent(category)}`);
+    const cacheBust = forceRefresh ? `&_t=${Date.now()}` : '';
+    const res = await fetch(
+      `/api/youtube/trending?category=${encodeURIComponent(category)}${cacheBust}`,
+      forceRefresh ? { cache: 'no-store' } : undefined
+    );
     if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
       const data = (await res.json()) as { tracks?: UnifiedTrack[] };
       if (data.tracks && data.tracks.length > 0) {

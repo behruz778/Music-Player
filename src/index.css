@@ -29,7 +29,7 @@ body {
   font-family: var(--font-sans);
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
+  overscroll-behavior-y: contain;
 }
 
 /* ==========================================================================
@@ -76,6 +76,40 @@ body {
 .liquid-glass-chip:hover {
   background: rgba(255, 255, 255, 0.11);
   border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Mobile GPU optimization: light blur ONLY on floating dock & mini-player (.liquid-glass-pill),
+   remove heavy backdrop-filter from sticky headers & sheets on mobile (< 1024px) */
+@media (max-width: 1023px) {
+  .liquid-glass-pill {
+    background: rgba(24, 24, 29, 0.84);
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+  }
+
+  .liquid-glass,
+  .liquid-glass-strong {
+    background: rgba(16, 16, 20, 0.96);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .safe-header {
+    background-color: rgba(10, 10, 12, 0.96);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* List & feed virtualization via CSS content-visibility */
+.sado-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+
+.sado-feed-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 310px;
 }
 
 /* Custom thin dark scrollbar */

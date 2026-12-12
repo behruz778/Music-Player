@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Download,
   Heart,
@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { UnifiedTrack } from '../types/media';
-import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerState } from '../context/UnifiedPlayerContext';
 import { formatTime, getSourceLabel } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
 
@@ -28,30 +28,49 @@ interface TrackRowProps {
   showDate?: boolean;
 }
 
-export const TrackRow: React.FC<TrackRowProps> = React.memo(
-  ({ track, index, contextList, onRemove, removeLabel = 'O‘chirish', showDate = false }) => {
-    const {
-      currentTrack,
-      isPlaying,
-      playTrack,
-      openVideoPlayer,
-      togglePlay,
-      isTrackLiked,
-      toggleLikeTrack,
-      addToQueue,
-      playNext,
-      setPlaylistModalTrack,
-      downloadTrack,
-      downloadingIds,
-    } = useUnifiedPlayer();
+interface TrackRowContentProps {
+  track: UnifiedTrack;
+  index?: number;
+  isActive: boolean;
+  isPlaying: boolean;
+  liked: boolean;
+  isDownloading: boolean;
+  showDate: boolean;
+  removeLabel: string;
+  hasRemove: boolean;
+  onRowClick: () => void;
+  onOpenVideo: () => void;
+  onPlayNext: () => void;
+  onAddToQueue: () => void;
+  onAddToPlaylist: () => void;
+  onDownload: () => void;
+  onToggleLike: () => void;
+  onTriggerRemove: () => void;
+}
 
+const TrackRowContent: React.FC<TrackRowContentProps> = React.memo(
+  ({
+    track,
+    index,
+    isActive,
+    isPlaying,
+    liked,
+    isDownloading,
+    showDate,
+    removeLabel,
+    hasRemove,
+    onRowClick,
+    onOpenVideo,
+    onPlayNext,
+    onAddToQueue,
+    onAddToPlaylist,
+    onDownload,
+    onToggleLike,
+    onTriggerRemove,
+  }) => {
     const [menuOpen, setMenuOpen] = useState(false);
     const [infoOpen, setInfoOpen] = useState(false);
     const menuRef = useRef<HTMLDivElement | null>(null);
-
-    const isCurrent = currentTrack?.id === track.id;
-    const liked = isTrackLiked(track.id);
-    const isDownloading = Boolean(downloadingIds[track.id]);
 
     useEffect(() => {
       if (!menuOpen) return;
@@ -64,24 +83,17 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }, [menuOpen]);
 
-    const handleRowClick = () => {
-      if (isCurrent) {
-        togglePlay();
-      } else {
-        playTrack(track, contextList);
-      }
-    };
-
-    const dateLabel = showDate && track.addedAt
-      ? new Date(track.addedAt).toLocaleDateString('uz-UZ', { day: '2-digit', month: 'short' })
-      : null;
+    const dateLabel =
+      showDate && track.addedAt
+        ? new Date(track.addedAt).toLocaleDateString('uz-UZ', { day: '2-digit', month: 'short' })
+        : null;
 
     return (
       <>
         <div
-          onClick={handleRowClick}
-          className={`group flex items-center gap-3 px-2.5 sm:px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none ${
-            isCurrent
+          onClick={onRowClick}
+          className={`${menuOpen ? '' : 'sado-list-item '}group flex items-center gap-3 px-2.5 sm:px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none ${
+            isActive
               ? 'bg-[#FF9F0A]/[0.11] border border-[#FF9F0A]/25'
               : 'hover:bg-white/[0.05] border border-transparent'
           }`}
@@ -89,7 +101,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
           {/* Optional track index (desktop) */}
           {typeof index === 'number' && (
             <div className="hidden sm:flex w-6 items-center justify-center text-xs font-mono tabular-nums text-neutral-500 shrink-0">
-              {isCurrent && isPlaying ? (
+              {isActive && isPlaying ? (
                 <div className="flex items-end gap-[2px] h-3.5" aria-label="Ijro etilmoqda">
                   <span className="w-[2.5px] rounded-full bg-[#FF9F0A] eq-bar-1" />
                   <span className="w-[2.5px] rounded-full bg-[#FF9F0A] eq-bar-2" />
@@ -112,7 +124,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
               className="w-11 h-11 rounded-xl"
               iconSize={16}
             />
-            {isCurrent ? (
+            {isActive ? (
               <div className="absolute inset-0 rounded-xl bg-black/55 flex items-center justify-center">
                 {isPlaying ? (
                   <div className="flex items-end gap-[2.5px] h-4">
@@ -135,7 +147,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
           <div className="min-w-0 flex-1">
             <p
               className={`text-[13.5px] font-semibold truncate ${
-                isCurrent ? 'text-[#FF9F0A]' : 'text-white'
+                isActive ? 'text-[#FF9F0A]' : 'text-white'
               }`}
             >
               {track.title}
@@ -163,7 +175,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
           >
             <button
               type="button"
-              onClick={() => toggleLikeTrack(track)}
+              onClick={onToggleLike}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 liked
                   ? 'text-[#FF9F0A]'
@@ -197,7 +209,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => {
-                        openVideoPlayer(track, contextList);
+                        onOpenVideo();
                         setMenuOpen(false);
                       }}
                       className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
@@ -210,7 +222,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => {
-                      playNext(track);
+                      onPlayNext();
                       setMenuOpen(false);
                     }}
                     className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
@@ -222,7 +234,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => {
-                      addToQueue(track);
+                      onAddToQueue();
                       setMenuOpen(false);
                     }}
                     className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
@@ -234,7 +246,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => {
-                      setPlaylistModalTrack(track);
+                      onAddToPlaylist();
                       setMenuOpen(false);
                     }}
                     className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
@@ -246,7 +258,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => {
-                      downloadTrack(track);
+                      onDownload();
                       setMenuOpen(false);
                     }}
                     disabled={isDownloading}
@@ -272,12 +284,12 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
                     Trek ma’lumoti
                   </button>
 
-                  {onRemove && (
+                  {hasRemove && (
                     <button
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
-                        onRemove();
+                        onTriggerRemove();
                       }}
                       className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-red-400 hover:bg-red-500/15 flex items-center gap-2.5 cursor-pointer mt-0.5 border-t border-white/[0.08]"
                     >
@@ -358,6 +370,113 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(
           </div>
         )}
       </>
+    );
+  },
+  (prev, next) =>
+    prev.isActive === next.isActive &&
+    prev.isPlaying === next.isPlaying &&
+    prev.liked === next.liked &&
+    prev.isDownloading === next.isDownloading &&
+    prev.index === next.index &&
+    prev.showDate === next.showDate &&
+    prev.removeLabel === next.removeLabel &&
+    prev.hasRemove === next.hasRemove &&
+    prev.track.id === next.track.id &&
+    prev.track.title === next.track.title &&
+    prev.track.artist === next.track.artist &&
+    prev.track.artwork === next.track.artwork &&
+    prev.track.duration === next.track.duration
+);
+
+TrackRowContent.displayName = 'TrackRowContent';
+
+export const TrackRow: React.FC<TrackRowProps> = React.memo(
+  ({ track, index, contextList, onRemove, removeLabel = 'O‘chirish', showDate = false }) => {
+    const {
+      currentTrack,
+      isPlaying,
+      playTrack,
+      openVideoPlayer,
+      togglePlay,
+      isTrackLiked,
+      toggleLikeTrack,
+      addToQueue,
+      playNext,
+      setPlaylistModalTrack,
+      downloadTrack,
+      downloadingIds,
+    } = usePlayerState();
+
+    const isActive = currentTrack?.id === track.id;
+    const isRowPlaying = isActive ? isPlaying : false;
+    const liked = isTrackLiked(track.id);
+    const isDownloading = Boolean(downloadingIds[track.id]);
+
+    const contextListRef = useRef(contextList);
+    contextListRef.current = contextList;
+    const onRemoveRef = useRef(onRemove);
+    onRemoveRef.current = onRemove;
+    const trackRef = useRef(track);
+    trackRef.current = track;
+    const isActiveRef = useRef(isActive);
+    isActiveRef.current = isActive;
+
+    const handleRowClick = useCallback(() => {
+      if (isActiveRef.current) {
+        togglePlay();
+      } else {
+        playTrack(trackRef.current, contextListRef.current);
+      }
+    }, [playTrack, togglePlay]);
+
+    const handleOpenVideo = useCallback(() => {
+      openVideoPlayer(trackRef.current, contextListRef.current);
+    }, [openVideoPlayer]);
+
+    const handlePlayNext = useCallback(() => {
+      playNext(trackRef.current);
+    }, [playNext]);
+
+    const handleAddToQueue = useCallback(() => {
+      addToQueue(trackRef.current);
+    }, [addToQueue]);
+
+    const handleAddToPlaylist = useCallback(() => {
+      setPlaylistModalTrack(trackRef.current);
+    }, [setPlaylistModalTrack]);
+
+    const handleDownload = useCallback(() => {
+      downloadTrack(trackRef.current);
+    }, [downloadTrack]);
+
+    const handleToggleLike = useCallback(() => {
+      toggleLikeTrack(trackRef.current);
+    }, [toggleLikeTrack]);
+
+    const handleTriggerRemove = useCallback(() => {
+      onRemoveRef.current?.();
+    }, []);
+
+    return (
+      <TrackRowContent
+        track={track}
+        index={index}
+        isActive={isActive}
+        isPlaying={isRowPlaying}
+        liked={liked}
+        isDownloading={isDownloading}
+        showDate={showDate}
+        removeLabel={removeLabel}
+        hasRemove={Boolean(onRemove)}
+        onRowClick={handleRowClick}
+        onOpenVideo={handleOpenVideo}
+        onPlayNext={handlePlayNext}
+        onAddToQueue={handleAddToQueue}
+        onAddToPlaylist={handleAddToPlaylist}
+        onDownload={handleDownload}
+        onToggleLike={handleToggleLike}
+        onTriggerRemove={handleTriggerRemove}
+      />
     );
   }
 );
