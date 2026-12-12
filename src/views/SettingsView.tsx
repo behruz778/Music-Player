@@ -4,6 +4,7 @@ import {
   Database,
   ExternalLink,
   Gauge,
+  Headphones,
   KeyRound,
   Loader2,
   LogIn,
@@ -12,7 +13,6 @@ import {
   Smartphone,
   Sun,
   Trash2,
-  Video,
   Youtube,
 } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
@@ -63,6 +63,14 @@ export const SettingsView: React.FC = () => {
     });
   };
 
+  const backgroundAudioOnly = !preferVideo;
+
+  const handleToggleBackgroundAudio = () => {
+    const nextBgAudio = !backgroundAudioOnly;
+    setPreferVideo(!nextBgAudio);
+    updateSettings({ preferVideoMode: !nextBgAudio });
+  };
+
   const handleToggleWakeLock = () => {
     const next = !keepScreenAwake;
     setKeepScreenAwake(next);
@@ -71,14 +79,16 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-8 max-w-3xl mx-auto">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-white tracking-tight">
-          Sozlamalar
-        </h1>
-        <p className="text-xs sm:text-sm text-neutral-400 mt-1">
-          Akkaunt, ilovani o‘rnatish, ijro parametrlari va xotira boshqaruvi
-        </p>
-      </div>
+      <header className="sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 safe-header pb-3 bg-[#0A0A0C]/92 backdrop-blur-xl border-b border-white/[0.07]">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-white tracking-tight">
+            Sozlamalar
+          </h1>
+          <p className="text-xs sm:text-sm text-neutral-400 mt-0.5">
+            Akkaunt, fon audio, ilovani o‘rnatish va xotira boshqaruvi
+          </p>
+        </div>
+      </header>
 
       {/* PWA Install Card */}
       <section className="rounded-3xl bg-[#121215] border border-white/[0.08] p-5 space-y-4">
@@ -229,31 +239,45 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
 
+        {/* Background Audio / Audio-Only Mode Toggle */}
         <div className="flex items-center justify-between gap-4 pt-3 border-t border-white/[0.08]">
           <div className="flex items-start gap-2.5">
-            <Video size={16} className="text-[#FF2D55] mt-0.5 shrink-0" />
+            <Headphones size={16} className="text-emerald-400 mt-0.5 shrink-0" />
             <div>
-              <p className="text-xs font-bold text-white">YouTube’da video rejimini afzal ko‘rish</p>
-              <p className="text-[11px] text-neutral-400 mt-0.5">
-                O‘chiq bo‘lsa, ekran bloklanganda ham ishlaydigan audio rejim ustuvor bo‘ladi
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-xs font-bold text-white">
+                  Fon audio / Faqat audio rejimi
+                </p>
+                {backgroundAudioOnly && (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                    Tavsiya etiladi
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-neutral-400 mt-0.5 leading-relaxed">
+                Yoqiq bo‘lsa, iOS va Android ekran bloklanganda ham uzluksiz ishlashi uchun to‘g‘ridan-to‘g‘ri audio oqim ustuvor bo‘ladi. O‘chiq bo‘lsa, YouTube video rejimi ochiladi.
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={() => setPreferVideo((p) => !p)}
-            className={`w-12 h-7 rounded-full p-1 transition-colors cursor-pointer shrink-0 ${
-              preferVideo ? 'bg-[#FF2D55]' : 'bg-white/15'
-            }`}
-            aria-label="Video rejimini yoqish"
-            aria-pressed={preferVideo}
+            onClick={handleToggleBackgroundAudio}
+            className="min-w-[44px] min-h-[44px] flex items-center justify-end cursor-pointer shrink-0"
+            aria-label="Fon audio va faqat audio rejimini yoqish"
+            aria-pressed={backgroundAudioOnly}
           >
             <div
-              className={`w-5 h-5 rounded-full bg-white transition-transform ${
-                preferVideo ? 'translate-x-5' : 'translate-x-0'
+              className={`w-12 h-7 rounded-full p-1 transition-colors ${
+                backgroundAudioOnly ? 'bg-emerald-500' : 'bg-white/15'
               }`}
-            />
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                  backgroundAudioOnly ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </div>
           </button>
         </div>
 

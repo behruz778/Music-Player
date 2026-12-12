@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Check, ListMusic, Plus, X } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { TrackArtwork } from './TrackArtwork';
 
 export const PlaylistModal: React.FC = () => {
@@ -13,6 +14,14 @@ export const PlaylistModal: React.FC = () => {
   } = useUnifiedPlayer();
 
   const [newName, setNewName] = useState('');
+  const listScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const { dragStyle, backdropOpacity, bindSwipeHandlers, bindHandleHandlers } = useSwipeDismiss({
+    enabled: Boolean(playlistModalTrack),
+    scrollRef: listScrollRef,
+    onSwipeDown: () => setPlaylistModalTrack(null),
+    onSwipeBack: () => setPlaylistModalTrack(null),
+  });
 
   if (!playlistModalTrack) return null;
 
@@ -26,14 +35,29 @@ export const PlaylistModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[72] bg-black/70 flex items-end sm:items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[72] flex items-end sm:items-center justify-center sm:p-4"
       onClick={() => setPlaylistModalTrack(null)}
     >
       <div
-        className="w-full max-w-md rounded-3xl liquid-glass-strong p-5 space-y-4 animate-spring-in"
+        style={{ opacity: backdropOpacity }}
+        className="absolute inset-0 bg-black/70 backdrop-blur-xs transition-opacity"
+        aria-hidden="true"
+      />
+
+      <div
+        {...bindSwipeHandlers}
+        style={dragStyle}
+        className="relative z-10 w-full max-w-md rounded-t-3xl sm:rounded-3xl liquid-glass-strong p-5 safe-bottom-pad space-y-4 animate-sheet-up sm:animate-spring-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div
+          {...bindHandleHandlers}
+          className="sm:hidden -mt-2 pb-1 flex justify-center touch-none cursor-grab"
+        >
+          <span className="w-10 h-1.5 rounded-full bg-white/25" />
+        </div>
+
+        <div {...bindHandleHandlers} className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <TrackArtwork
               src={playlistModalTrack.artwork}
@@ -50,10 +74,10 @@ export const PlaylistModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setPlaylistModalTrack(null)}
-            className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.15] flex items-center justify-center text-neutral-300 hover:text-white cursor-pointer"
+            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-neutral-200 hover:text-white cursor-pointer shrink-0"
             aria-label="Yopish"
           >
-            <X size={16} />
+            <X size={20} />
           </button>
         </div>
 
@@ -76,7 +100,7 @@ export const PlaylistModal: React.FC = () => {
         </form>
 
         {/* Existing playlists */}
-        <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
+        <div ref={listScrollRef} className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
           {playlists.map((pl) => {
             const exists = pl.tracks.some((t) => t.id === playlistModalTrack.id);
             return (

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, ListMusic, Trash2, X } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { formatTime } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
 
@@ -19,36 +20,47 @@ export const QueueDrawer: React.FC = () => {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
 
+  const { dragStyle, backdropOpacity, bindSwipeHandlers } = useSwipeDismiss({
+    enabled: isQueueOpen,
+    allowSwipeRightAnywhere: true,
+    onSwipeBack: () => setIsQueueOpen(false),
+  });
+
   if (!isQueueOpen) return null;
 
   return (
     <div className="fixed inset-0 z-[68] flex justify-end">
       <div
-        className="absolute inset-0 bg-black/65"
+        style={{ opacity: backdropOpacity }}
+        className="absolute inset-0 bg-black/65 transition-opacity"
         onClick={() => setIsQueueOpen(false)}
       />
 
-      <aside className="relative z-10 w-full max-w-md h-full liquid-glass-strong border-l border-white/[0.12] flex flex-col animate-spring-in">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#FF9F0A]/15 text-[#FF9F0A] flex items-center justify-center">
+      <aside
+        {...bindSwipeHandlers}
+        style={dragStyle}
+        className="relative z-10 w-full max-w-md h-full liquid-glass-strong border-l border-white/[0.12] flex flex-col animate-spring-in"
+      >
+        {/* Header (Universal Safe-Area Below Dynamic Island / Notch) */}
+        <div className="safe-header px-4 pb-3 border-b border-white/[0.08] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#FF9F0A]/15 text-[#FF9F0A] flex items-center justify-center shrink-0">
               <ListMusic size={18} />
             </div>
-            <div>
-              <h2 className="text-sm font-bold font-display text-white">Ijro navbati</h2>
-              <p className="text-[11px] text-neutral-400">
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold font-display text-white truncate">Ijro navbati</h2>
+              <p className="text-[11px] text-neutral-400 truncate">
                 {queue.length} ta trek · Sudrab tartiblang
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             {queue.length > 0 && (
               <button
                 type="button"
                 onClick={clearQueue}
-                className="px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-red-500/20 text-xs font-medium text-neutral-300 hover:text-red-300 transition-colors cursor-pointer"
+                className="min-h-[44px] px-3.5 py-2 rounded-full bg-white/[0.07] hover:bg-red-500/20 text-xs font-semibold text-neutral-300 hover:text-red-300 transition-colors cursor-pointer"
               >
                 Tozalash
               </button>
@@ -56,10 +68,10 @@ export const QueueDrawer: React.FC = () => {
             <button
               type="button"
               onClick={() => setIsQueueOpen(false)}
-              className="w-9 h-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center text-neutral-300 hover:text-white cursor-pointer"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-neutral-200 hover:text-white cursor-pointer"
               aria-label="Navbatni yopish"
             >
-              <X size={18} />
+              <X size={20} />
             </button>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Activity,
   AudioLines,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import {
   EQ_BAND_LABELS,
   EQ_PRESETS,
@@ -46,10 +47,14 @@ export const EqualizerSheet: React.FC = () => {
     isPlaying,
   } = useUnifiedPlayer();
 
-  // Touch swipe-down dismissal state for mobile bottom sheet drag handle
-  const [dragOffsetY, setDragOffsetY] = useState(0);
-  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
-  const dragStartYRef = useRef<number | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const { dragStyle, backdropOpacity, bindSwipeHandlers, bindHandleHandlers } = useSwipeDismiss({
+    enabled: isEqOpen,
+    scrollRef: bodyScrollRef,
+    onSwipeDown: () => setIsEqOpen(false),
+    onSwipeBack: () => setIsEqOpen(false),
+  });
 
   // Close cleanly on Escape key
   useEffect(() => {
@@ -63,15 +68,6 @@ export const EqualizerSheet: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isEqOpen, setIsEqOpen]);
-
-  // Reset drag offset whenever sheet opens/closes
-  useEffect(() => {
-    if (!isEqOpen) {
-      setDragOffsetY(0);
-      setIsDraggingSheet(false);
-      dragStartYRef.current = null;
-    }
-  }, [isEqOpen]);
 
   // Compute smooth SVG cubic spline path for live frequency response curve
   const { curvePath, fillPath, points } = useMemo(() => {
@@ -104,29 +100,6 @@ export const EqualizerSheet: React.FC = () => {
   // Strictly closed/hidden by default when isEqOpen === false
   if (!isEqOpen) return null;
 
-  const handleDragPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    dragStartYRef.current = e.clientY;
-    setIsDraggingSheet(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const handleDragPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragStartYRef.current === null) return;
-    const delta = Math.max(0, e.clientY - dragStartYRef.current);
-    setDragOffsetY(delta);
-  };
-
-  const handleDragPointerEnd = () => {
-    if (dragStartYRef.current === null) return;
-    const shouldClose = dragOffsetY > 90;
-    dragStartYRef.current = null;
-    setIsDraggingSheet(false);
-    setDragOffsetY(0);
-    if (shouldClose) {
-      setIsEqOpen(false);
-    }
-  };
-
   const reverbPct = Math.round((eqSettings.reverb ?? 0) * 100);
   const activePresetLabel = getPresetLabel(eqSettings.preset);
 
@@ -140,36 +113,31 @@ export const EqualizerSheet: React.FC = () => {
       {/* Frosted Backdrop — Click to Close */}
       <div
         onClick={() => setIsEqOpen(false)}
-        className="absolute inset-0 bg-black/68 backdrop-blur-sm animate-backdrop-fade cursor-pointer"
+        style={{ opacity: backdropOpacity }}
+        className="absolute inset-0 bg-black/68 backdrop-blur-sm animate-backdrop-fade cursor-pointer transition-opacity"
         aria-hidden="true"
       />
 
       {/* Liquid Glass Bottom Sheet (Mobile) / Centered Modal (Desktop) */}
       <div
-        className="relative z-10 w-full md:max-w-2xl max-h-[90dvh] md:max-h-[86dvh] rounded-t-3xl md:rounded-3xl liquid-glass-strong flex flex-col overflow-hidden animate-sheet-up md:animate-spring-in pb-safe"
-        style={
-          dragOffsetY > 0
-            ? {
-                transform: `translateY(${dragOffsetY}px)`,
-                transition: isDraggingSheet ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }
-            : undefined
-        }
+        {...bindSwipeHandlers}
+        style={dragStyle}
+        className="relative z-10 w-full md:max-w-2xl safe-sheet-max-h md:max-h-[86dvh] rounded-t-3xl md:rounded-3xl liquid-glass-strong flex flex-col overflow-hidden animate-sheet-up md:animate-spring-in safe-bottom-pad"
       >
         {/* Top Drag Handle (Mobile Swipe-Down to Dismiss) */}
         <div
-          onPointerDown={handleDragPointerDown}
-          onPointerMove={handleDragPointerMove}
-          onPointerUp={handleDragPointerEnd}
-          onPointerCancel={handleDragPointerEnd}
+          {...bindHandleHandlers}
           className="md:hidden shrink-0 pt-3 pb-1.5 flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
           aria-label="Yopish uchun pastga torting"
         >
-          <span className="w-11 h-1.5 rounded-full bg-white/25" />
+          <span className="w-11 h-1.5 rounded-full bg-white/30" />
         </div>
 
         {/* Sticky Sheet Header */}
-        <header className="shrink-0 px-4 sm:px-6 pt-2 md:pt-5 pb-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2.5">
+        <header
+          {...bindHandleHandlers}
+          className="shrink-0 px-4 sm:px-6 pt-2 md:pt-5 pb-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2.5"
+        >
           <div className="min-w-0 flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-[#FF9F0A]/15 border border-[#FF9F0A]/30 text-[#FF9F0A] flex items-center justify-center shrink-0">
               <Sliders size={18} />
@@ -200,18 +168,18 @@ export const EqualizerSheet: React.FC = () => {
             <button
               type="button"
               onClick={resetEq}
-              className="h-10 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-xs font-semibold text-neutral-200 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] h-11 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-xs font-semibold text-neutral-200 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               title="Standart holatga qaytarish"
               aria-label="Ekvalayzerni tiklash"
             >
-              <RotateCcw size={14} />
+              <RotateCcw size={15} />
               <span className="hidden sm:inline">Tiklash</span>
             </button>
 
             <button
               type="button"
               onClick={() => updateEqSettings({ enabled: !eqSettings.enabled })}
-              className={`h-10 px-3.5 rounded-full text-xs font-bold border inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`min-h-[44px] h-11 px-3.5 rounded-full text-xs font-bold border inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 eqSettings.enabled
                   ? 'bg-[#FF9F0A] text-black border-[#FF9F0A] shadow-[0_6px_20px_rgba(255,159,10,0.36)]'
                   : 'bg-white/[0.06] text-neutral-300 border-white/[0.12] hover:bg-white/[0.12]'
@@ -219,24 +187,27 @@ export const EqualizerSheet: React.FC = () => {
               aria-pressed={eqSettings.enabled}
               aria-label={eqSettings.enabled ? 'EQ o‘chirish' : 'EQ yoqish'}
             >
-              <Power size={14} />
+              <Power size={15} />
               <span>{eqSettings.enabled ? 'ON' : 'OFF'}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setIsEqOpen(false)}
-              className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.12] text-neutral-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.12] text-neutral-200 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Ekvalayzerni yopish"
               title="Yopish"
             >
-              <X size={18} />
+              <X size={20} />
             </button>
           </div>
         </header>
 
         {/* Scrollable Sheet Body */}
-        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
+        <div
+          ref={bodyScrollRef}
+          className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5"
+        >
           {/* Helpful Note When YouTube IFrame Video Engine is Active */}
           {currentTrack && activeEngine === 'youtube' && (
             <div className="rounded-2xl bg-[#FF9F0A]/10 border border-[#FF9F0A]/25 px-3.5 py-2.5 text-xs text-[#FFD18A] flex items-center gap-2.5">

@@ -34,21 +34,21 @@ export const PlaylistsView: React.FC<PlaylistsViewProps> = ({ onOpenPlaylist }) 
 
   return (
     <div className="space-y-6 pb-8">
-      {/* Header */}
-      <header className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-white tracking-tight">
+      {/* Header (Universal Safe-Area Support) */}
+      <header className="sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 safe-header pb-3 bg-[#0A0A0C]/92 backdrop-blur-xl border-b border-white/[0.07] flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-3xl font-extrabold font-display text-white tracking-tight truncate">
             Pleylistlar
           </h1>
-          <p className="text-xs text-neutral-400 mt-0.5">
-            {playlists.length} ta to‘plam · Mahalliy, Onlayn va YouTube treklari bir joyda
+          <p className="text-xs text-neutral-400 mt-0.5 truncate">
+            {playlists.length} ta to‘plam · Mahalliy, Onlayn va YouTube
           </p>
         </div>
 
         <button
           type="button"
           onClick={() => setShowCreate((prev) => !prev)}
-          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#FF9F0A] hover:bg-[#FFB340] text-black text-xs font-bold shadow-lg shadow-[#FF9F0A]/25 active:scale-95 transition-all cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-full bg-[#FF9F0A] hover:bg-[#FFB340] text-black text-xs font-bold shadow-lg shadow-[#FF9F0A]/25 active:scale-95 transition-all cursor-pointer shrink-0"
         >
           <Plus size={16} strokeWidth={2.5} />
           <span>Yangi pleylist</span>

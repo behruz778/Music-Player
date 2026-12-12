@@ -201,18 +201,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenPlaylist }) => {
         className="hidden"
       />
 
-      {/* Top Header with + (Add Local Files / Create Playlist) & Options Menu */}
-      <header className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-white tracking-tight">
+      {/* Top Header with Universal Safe-Area Support */}
+      <header className="sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 safe-header pb-3 bg-[#0A0A0C]/92 backdrop-blur-xl border-b border-white/[0.07] flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-3xl font-extrabold font-display text-white tracking-tight truncate">
             Musiqa kutubxonasi
           </h1>
-          <p className="text-xs text-neutral-400 mt-0.5">
+          <p className="text-xs text-neutral-400 mt-0.5 truncate">
             {localTracks.length} mahalliy · {likedTracks.length} sevimli · {playlists.length} pleylist
           </p>
         </div>
 
-        <div className="flex items-center gap-2 relative">
+        <div className="flex items-center gap-2 relative shrink-0">
           {/* Dedicated On-Demand Equalizer Trigger Button */}
           <button
             type="button"
@@ -221,7 +221,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenPlaylist }) => {
               setOptionsMenuOpen(false);
               setIsEqOpen(true);
             }}
-            className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+            className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
               eqSettings.enabled && (eqSettings.preset !== 'flat' || (eqSettings.reverb ?? 0) > 0)
                 ? 'bg-[#FF9F0A]/15 border-[#FF9F0A]/40 text-[#FF9F0A]'
                 : 'bg-[#16161B] hover:bg-[#1E1E24] border-white/[0.1] text-neutral-200 hover:text-white'
@@ -229,7 +229,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenPlaylist }) => {
             aria-label="Ekvalayzerni ochish"
             title="Ekvalayzer"
           >
-            <Sliders size={17} />
+            <Sliders size={18} />
           </button>
 
           {/* + Button */}
@@ -240,22 +240,22 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenPlaylist }) => {
                 setPlusMenuOpen((p) => !p);
                 setOptionsMenuOpen(false);
               }}
-              className="w-10 h-10 rounded-full bg-[#FF9F0A] hover:bg-[#FFB340] text-black flex items-center justify-center shadow-lg shadow-[#FF9F0A]/30 active:scale-95 transition-all cursor-pointer"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[#FF9F0A] hover:bg-[#FFB340] text-black flex items-center justify-center shadow-lg shadow-[#FF9F0A]/30 active:scale-95 transition-all cursor-pointer"
               aria-label="Qo‘shish"
               title="Audio qo‘shish yoki pleylist yaratish"
             >
-              <Plus size={20} strokeWidth={2.5} />
+              <Plus size={21} strokeWidth={2.5} />
             </button>
 
             {plusMenuOpen && (
-              <div className="absolute right-0 top-12 w-56 rounded-2xl liquid-glass-strong p-1.5 z-40 animate-spring-in">
+              <div className="absolute right-0 top-13 w-56 rounded-2xl liquid-glass-strong p-1.5 z-40 animate-spring-in">
                 <button
                   type="button"
                   onClick={() => {
                     setPlusMenuOpen(false);
                     fileInputRef.current?.click();
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                  className="w-full min-h-[44px] px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
                 >
                   <Upload size={15} className="text-[#FF9F0A]" />
                   <span>Mahalliy audio (MP3/WAV)</span>
@@ -266,7 +266,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenPlaylist }) => {
                     setPlusMenuOpen(false);
                     setCreatingPlaylist(true);
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                  className="w-full min-h-[44px] px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
                 >
                   <ListMusic size={15} className="text-[#FF9F0A]" />
                   <span>Yangi pleylist yaratish</span>
@@ -283,10 +283,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenPlaylist }) => {
                 setOptionsMenuOpen((p) => !p);
                 setPlusMenuOpen(false);
               }}
-              className="w-10 h-10 rounded-full bg-[#16161B] hover:bg-[#1E1E24] border border-white/[0.1] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[#16161B] hover:bg-[#1E1E24] border border-white/[0.1] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer"
               aria-label="Parametrlar"
             >
-              <MoreHorizontal size={18} />
+              <MoreHorizontal size={19} />
             </button>
 
             {optionsMenuOpen && (

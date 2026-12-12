@@ -270,7 +270,24 @@ input[type="range"].sado-range::-moz-range-thumb {
   animation: backdropFadeIn 0.22s ease-out both;
 }
 
-/* Safe area helpers */
+/* Safe area helpers (iOS Dynamic Island, Notch & Android status bar) */
+.safe-header {
+  padding-top: calc(env(safe-area-inset-top, 20px) + 12px);
+  min-height: calc(56px + env(safe-area-inset-top, 20px));
+}
+
+.safe-top-pad {
+  padding-top: calc(env(safe-area-inset-top, 20px) + 12px);
+}
+
+.safe-bottom-pad {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+}
+
+.safe-sheet-max-h {
+  max-height: calc(100dvh - env(safe-area-inset-top, 20px) - 16px);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -288,6 +305,13 @@ input[type="range"].sado-range::-moz-range-thumb {
 }
 
 @media (min-width: 1024px) {
+  .safe-header {
+    padding-top: 12px;
+    min-height: 60px;
+  }
+  .safe-top-pad {
+    padding-top: 20px;
+  }
   .mini-player-offset {
     bottom: 16px;
   }

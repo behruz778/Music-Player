@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { formatTime } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
 
@@ -59,6 +60,14 @@ export const VideoPlayerView: React.FC = () => {
   const [isTheater, setIsTheater] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const { dragStyle, bindSwipeHandlers, bindHandleHandlers } = useSwipeDismiss({
+    enabled: Boolean(videoPlayerMode === 'full' && currentTrack),
+    scrollRef,
+    onSwipeDown: minimizeVideoToPiP,
+    onSwipeBack: minimizeVideoToPiP,
+  });
 
   const upNextList = useMemo(() => {
     const base = relatedVideos.length > 0 ? relatedVideos : queue;
@@ -86,74 +95,100 @@ export const VideoPlayerView: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0A0A0C] text-white flex flex-col overflow-hidden animate-spring-in">
-      {/* Top Bar */}
-      <header className="shrink-0 h-14 px-3 sm:px-6 border-b border-white/[0.08] bg-[#0A0A0C]/95 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={minimizeVideoToPiP}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full liquid-glass text-xs font-semibold text-white hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
-            title="Mini oynaga (PiP) kichraytirish"
-          >
-            <PictureInPicture2 size={15} className="text-[#FF2D55]" />
-            <span>PiP</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => playTrack(currentTrack)}
-            className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-neutral-200 transition-colors cursor-pointer shrink-0"
-            title="Faqat audio (Musiqa) rejimiga o‘tish"
-          >
-            <Headphones size={14} className="text-[#FF9F0A]" />
-            <span>Audio rejim</span>
-          </button>
-
-          <p className="text-xs sm:text-sm font-semibold text-neutral-300 truncate ml-1">
-            {currentTrack.title}
-          </p>
+    <div
+      {...bindSwipeHandlers}
+      style={dragStyle}
+      className="fixed inset-0 z-50 bg-[#0A0A0C] text-white flex flex-col overflow-hidden animate-spring-in"
+    >
+      {/* Top Bar (Universal Safe-Area Below Dynamic Island / Notch) */}
+      <header
+        {...bindHandleHandlers}
+        className="shrink-0 safe-header px-4 sm:px-6 pb-3 border-b border-white/[0.08] bg-[#0A0A0C]/95 flex flex-col gap-1.5"
+      >
+        <div className="md:hidden flex justify-center -mt-1 pb-0.5 pointer-events-none">
+          <span className="w-10 h-1 rounded-full bg-white/25" />
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsTheater((prev) => !prev)}
-            className={`hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-              isTheater
-                ? 'bg-[#FF2D55]/20 border-[#FF2D55]/40 text-[#FF2D55]'
-                : 'bg-white/[0.06] border-white/[0.08] text-neutral-300 hover:text-white'
-            }`}
-            title="Teatr rejimi"
-          >
-            <Tv size={14} />
-            <span>Teatr</span>
-          </button>
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={minimizeVideoToPiP}
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full liquid-glass flex items-center justify-center text-white hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
+              title="Mini oynaga (PiP) kichraytirish"
+              aria-label="Video pleyerni kichraytirish"
+            >
+              <ChevronDown size={22} />
+            </button>
 
-          <button
-            type="button"
-            onClick={handleFullscreen}
-            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
-            title="To‘liq ekran"
-            aria-label="To‘liq ekran"
-          >
-            <Maximize size={16} />
-          </button>
+            <button
+              type="button"
+              onClick={minimizeVideoToPiP}
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full liquid-glass text-xs font-semibold text-white hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
+              title="Mini oynaga (PiP) kichraytirish"
+            >
+              <PictureInPicture2 size={15} className="text-[#FF2D55]" />
+              <span>PiP</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={closeVideoPlayer}
-            className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-[#FF2D55]/25 flex items-center justify-center text-neutral-300 hover:text-[#FF2D55] transition-colors cursor-pointer"
-            title="Video pleyerni yopish"
-            aria-label="Video pleyerni yopish"
-          >
-            <X size={18} />
-          </button>
+            <button
+              type="button"
+              onClick={() => playTrack(currentTrack)}
+              className="hidden sm:inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-neutral-200 transition-colors cursor-pointer shrink-0"
+              title="Faqat audio (Musiqa) rejimiga o‘tish"
+            >
+              <Headphones size={14} className="text-[#FF9F0A]" />
+              <span>Audio rejim</span>
+            </button>
+
+            <p className="text-xs sm:text-sm font-semibold text-neutral-200 truncate ml-0.5">
+              {currentTrack.title}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsTheater((prev) => !prev)}
+              className={`hidden lg:inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                isTheater
+                  ? 'bg-[#FF2D55]/20 border-[#FF2D55]/40 text-[#FF2D55]'
+                  : 'bg-white/[0.06] border-white/[0.08] text-neutral-300 hover:text-white'
+              }`}
+              title="Teatr rejimi"
+            >
+              <Tv size={14} />
+              <span>Teatr</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleFullscreen}
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-neutral-300 hover:text-white transition-colors cursor-pointer"
+              title="To‘liq ekran"
+              aria-label="To‘liq ekran"
+            >
+              <Maximize size={17} />
+            </button>
+
+            <button
+              type="button"
+              onClick={closeVideoPlayer}
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.08] hover:bg-[#FF2D55]/25 flex items-center justify-center text-neutral-200 hover:text-[#FF2D55] transition-colors cursor-pointer"
+              title="Video pleyerni yopish"
+              aria-label="Video pleyerni yopish"
+            >
+              <X size={20} />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Scrollable Content */}
-      <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-4 pb-10">
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 safe-bottom-pad"
+      >
         <div
           className={`mx-auto w-full ${
             isTheater

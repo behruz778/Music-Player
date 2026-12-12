@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Download,
@@ -21,6 +21,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { getPresetLabel } from '../services/equalizerEngine';
 import { SleepTimerMode } from '../types/media';
 import { formatTime, getSourceLabel } from '../utils/format';
@@ -83,6 +84,14 @@ export const NowPlayingOverlay: React.FC = () => {
 
   const [activeSubPanel, setActiveSubPanel] = useState<'cover' | 'queue' | 'info'>('cover');
   const [showSleepMenu, setShowSleepMenu] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const { dragStyle, bindSwipeHandlers, bindHandleHandlers } = useSwipeDismiss({
+    enabled: Boolean(isNowPlayingOpen && currentTrack),
+    scrollRef: scrollContainerRef,
+    onSwipeDown: () => setIsNowPlayingOpen(false),
+    onSwipeBack: () => setIsNowPlayingOpen(false),
+  });
 
   const upcomingQueue = useMemo(() => {
     if (queue.length === 0) return [];
@@ -114,7 +123,11 @@ export const NowPlayingOverlay: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0A0A0C] text-white flex flex-col overflow-hidden animate-spring-in">
+    <div
+      {...bindSwipeHandlers}
+      style={dragStyle}
+      className="fixed inset-0 z-50 bg-[#0A0A0C] text-white flex flex-col overflow-hidden animate-spring-in"
+    >
       {/* Dynamic Blurred Album-Art Background */}
       {currentTrack.artwork && (
         <div
@@ -128,107 +141,120 @@ export const NowPlayingOverlay: React.FC = () => {
         className="absolute inset-0 bg-gradient-to-b from-[#0A0A0C]/75 via-[#0A0A0C]/80 to-[#0A0A0C]/98 pointer-events-none"
       />
 
-      {/* Top Glass Header */}
-      <header className="relative z-20 shrink-0 px-4 sm:px-8 pt-4 pb-3 flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => setIsNowPlayingOpen(false)}
-          className="w-10 h-10 rounded-full liquid-glass flex items-center justify-center text-white hover:bg-white/15 active:scale-95 transition-all cursor-pointer"
-          aria-label="Yopish"
-        >
-          <ChevronDown size={22} />
-        </button>
-
-        {/* Panel Switcher Pill (Cover / Queue / Info) */}
-        <div className="liquid-glass-pill rounded-full p-1 flex items-center gap-0.5">
-          {(
-            [
-              { id: 'cover', label: 'Ijro' },
-              { id: 'queue', label: `Navbat (${queue.length})` },
-              { id: 'info', label: 'Ma’lumot' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubPanel(tab.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                activeSubPanel === tab.id
-                  ? 'bg-[#FF9F0A] text-black shadow-sm'
-                  : 'text-neutral-300 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+      {/* Top Glass Header (Universal Safe-Area Below Dynamic Island / Notch) */}
+      <header
+        {...bindHandleHandlers}
+        className="relative z-20 shrink-0 safe-header px-4 sm:px-8 pb-3 flex flex-col gap-2"
+      >
+        <div className="md:hidden flex justify-center -mt-1 pb-0.5 pointer-events-none">
+          <span className="w-10 h-1 rounded-full bg-white/25" />
         </div>
 
-        {/* Sleep Timer & Direct EQ Shortcut */}
-        <div className="flex items-center gap-1.5 relative">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => setShowSleepMenu((prev) => !prev)}
-            className={`h-10 px-3 rounded-full liquid-glass flex items-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
-              hasSleepTimer ? 'text-[#FF9F0A] border-[#FF9F0A]/40' : 'text-neutral-200 hover:text-white'
-            }`}
-            title="Uyqu taymeri"
-            aria-label="Uyqu taymeri"
+            onClick={() => setIsNowPlayingOpen(false)}
+            className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full liquid-glass flex items-center justify-center text-white hover:bg-white/15 active:scale-95 transition-all cursor-pointer shrink-0"
+            aria-label="Kichraytirish"
+            title="Mini pleyerga tushirish"
           >
-            <Moon size={15} />
-            {hasSleepTimer && (
-              <span className="font-mono text-[11px]">
-                {sleepTimerMode === 'end_of_track' ? 'Oxiri' : formatTime(sleepTimerRemainingSec)}
-              </span>
+            <ChevronDown size={22} />
+          </button>
+
+          {/* Panel Switcher Pill (Cover / Queue / Info) */}
+          <div className="liquid-glass-pill rounded-full p-1 flex items-center gap-0.5 min-w-0">
+            {(
+              [
+                { id: 'cover', label: 'Ijro' },
+                { id: 'queue', label: `Navbat (${queue.length})` },
+                { id: 'info', label: 'Ma’lumot' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveSubPanel(tab.id)}
+                className={`min-h-[36px] px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+                  activeSubPanel === tab.id
+                    ? 'bg-[#FF9F0A] text-black shadow-sm'
+                    : 'text-neutral-300 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Sleep Timer & Direct EQ Shortcut */}
+          <div className="flex items-center gap-1.5 relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSleepMenu((prev) => !prev)}
+              className={`min-w-[44px] min-h-[44px] h-11 px-3 rounded-full liquid-glass flex items-center justify-center gap-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                hasSleepTimer ? 'text-[#FF9F0A] border-[#FF9F0A]/40' : 'text-neutral-200 hover:text-white'
+              }`}
+              title="Uyqu taymeri"
+              aria-label="Uyqu taymeri"
+            >
+              <Moon size={16} />
+              {hasSleepTimer && (
+                <span className="font-mono text-[11px]">
+                  {sleepTimerMode === 'end_of_track' ? 'Oxiri' : formatTime(sleepTimerRemainingSec)}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenEqualizer}
+              className={`min-w-[44px] min-h-[44px] w-11 h-11 rounded-full liquid-glass flex items-center justify-center transition-all cursor-pointer ${
+                eqSettings.enabled && eqSettings.preset !== 'flat'
+                  ? 'text-[#FF9F0A] border-[#FF9F0A]/40'
+                  : 'text-neutral-200 hover:text-white'
+              }`}
+              title="Ekvalayzer"
+              aria-label="Ekvalayzerni ochish"
+            >
+              <Sliders size={17} />
+            </button>
+
+            {/* Sleep Timer Glass Popover */}
+            {showSleepMenu && (
+              <div className="absolute right-0 top-13 w-48 rounded-2xl liquid-glass-strong p-2 z-40 animate-spring-in">
+                <p className="px-2.5 py-1.5 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
+                  Uyqu taymeri
+                </p>
+                {SLEEP_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSleepTimer(opt.id);
+                      setShowSleepMenu(false);
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                      sleepTimerMode === opt.id
+                        ? 'bg-[#FF9F0A]/20 text-[#FF9F0A] font-semibold'
+                        : 'text-neutral-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <span>{opt.label}</span>
+                    {sleepTimerMode === opt.id && (
+                      <span className="w-2 h-2 rounded-full bg-[#FF9F0A]" />
+                    )}
+                  </button>
+                ))}
+              </div>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleOpenEqualizer}
-            className={`w-10 h-10 rounded-full liquid-glass flex items-center justify-center transition-all cursor-pointer ${
-              eqSettings.enabled && eqSettings.preset !== 'flat'
-                ? 'text-[#FF9F0A] border-[#FF9F0A]/40'
-                : 'text-neutral-200 hover:text-white'
-            }`}
-            title="Ekvalayzer"
-            aria-label="Ekvalayzerni ochish"
-          >
-            <Sliders size={16} />
-          </button>
-
-          {/* Sleep Timer Glass Popover */}
-          {showSleepMenu && (
-            <div className="absolute right-0 top-12 w-48 rounded-2xl liquid-glass-strong p-2 z-40 animate-spring-in">
-              <p className="px-2.5 py-1.5 text-[11px] font-semibold text-neutral-400 uppercase tracking-wider">
-                Uyqu taymeri
-              </p>
-              {SLEEP_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => {
-                    setSleepTimer(opt.id);
-                    setShowSleepMenu(false);
-                  }}
-                  className={`w-full px-3 py-2 rounded-xl text-left text-xs font-medium flex items-center justify-between transition-colors cursor-pointer ${
-                    sleepTimerMode === opt.id
-                      ? 'bg-[#FF9F0A]/20 text-[#FF9F0A] font-semibold'
-                      : 'text-neutral-200 hover:bg-white/10'
-                  }`}
-                >
-                  <span>{opt.label}</span>
-                  {sleepTimerMode === opt.id && (
-                    <span className="w-2 h-2 rounded-full bg-[#FF9F0A]" />
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+          </div>
         </div>
       </header>
 
       {/* Main Content Area */}
-      <div className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-8 pb-8 flex flex-col justify-between max-w-xl w-full mx-auto">
+      <div
+        ref={scrollContainerRef}
+        className="relative z-10 flex-1 overflow-y-auto px-5 sm:px-8 safe-bottom-pad flex flex-col justify-between max-w-xl w-full mx-auto"
+      >
         {/* Center Stage: Cover Art OR Queue OR Audio Details */}
         <div className="flex-1 flex flex-col justify-center py-4 min-h-0">
           {activeSubPanel === 'cover' && (

@@ -26,6 +26,7 @@ import {
   EQ_PRESETS,
   equalizerEngine,
   getEqCompatibleStreamUrl,
+  isEqualizerProcessingActive,
   loadEqualizerSettings,
   saveEqualizerSettings,
 } from '../services/equalizerEngine';
@@ -665,13 +666,41 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     saveEqualizerSettings(eqSettings);
+    // Lazily attach Web Audio API ONLY when the user actively enables non-flat EQ processing.
+    // Leaving <audio> unattached by default guarantees uninterrupted iOS Safari/PWA lock-screen playback.
+    if (isEqualizerProcessingActive(eqSettings) && !equalizerEngine.isAttached()) {
+      const audio = audioRef.current;
+      const src = audio?.src || '';
+      const canAttach =
+        src.startsWith('blob:') ||
+        src.startsWith('data:') ||
+        src.startsWith('/') ||
+        (typeof window !== 'undefined' && src.startsWith(window.location.origin));
+      if (audio && canAttach) {
+        equalizerEngine.attachToAudioElement(audio);
+        equalizerEngine.resume().catch(() => {});
+      }
+    }
     equalizerEngine.applySettings(eqSettings);
   }, [eqSettings]);
+
+  // Apply iOS Safari inline & AirPlay attributes directly on DOM <audio> elements
+  useEffect(() => {
+    const elements = [audioRef.current, keepAliveAudioRef.current];
+    elements.forEach((el) => {
+      if (!el) return;
+      el.setAttribute('webkit-playsinline', 'true');
+      el.setAttribute('playsinline', 'true');
+      el.setAttribute('x-webkit-airplay', 'allow');
+    });
+  }, []);
 
   // Automatically resume suspended Web AudioContext on user interaction (mobile Safari / Chrome)
   useEffect(() => {
     const handleGestureResume = () => {
-      equalizerEngine.resume().catch(() => {});
+      if (equalizerEngine.isAttached()) {
+        equalizerEngine.resume().catch(() => {});
+      }
     };
     window.addEventListener('pointerdown', handleGestureResume, { passive: true });
     window.addEventListener('keydown', handleGestureResume, { passive: true });
@@ -999,14 +1028,20 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       directFallbackTriedRef.current = Boolean(options?.skipProxy);
       const effectiveSrc = options?.skipProxy ? src : getEqCompatibleStreamUrl(src);
 
-      // Connect real Web Audio API 5-band Equalizer graph cleanly on same-origin / blob / proxied audio
-      if (
+      // CRITICAL iOS Background Audio fix:
+      // Only attach <audio> to Web Audio API AudioContext when the user actively enables non-flat EQ.
+      // When EQ is OFF or Flat, native <audio> plays directly through OS hardware media pipelines
+      // so iOS Safari / PWA never suspends playback on screen lock.
+      const canAttachEq =
         effectiveSrc.startsWith('blob:') ||
         effectiveSrc.startsWith('data:') ||
         effectiveSrc.startsWith('/') ||
-        effectiveSrc.startsWith(window.location.origin)
-      ) {
+        effectiveSrc.startsWith(window.location.origin);
+
+      if (canAttachEq && isEqualizerProcessingActive(eqSettingsRef.current)) {
         equalizerEngine.attachToAudioElement(audio);
+        equalizerEngine.applySettings(eqSettingsRef.current);
+      } else if (equalizerEngine.isAttached()) {
         equalizerEngine.applySettings(eqSettingsRef.current);
       }
 
@@ -1034,7 +1069,9 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       try {
-        await equalizerEngine.resume();
+        if (equalizerEngine.isAttached()) {
+          await equalizerEngine.resume();
+        }
         await audio.play();
         if (seq !== undefined && seq !== loadSeqRef.current) return false;
         if (options?.durationHint && options.durationHint > 0) {
@@ -1821,6 +1858,19 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       if (document.hidden) {
         if (!playing || userPausedRef.current || !ct) return;
 
+        // Keep Web AudioContext awake if EQ was attached
+        if (equalizerEngine.isAttached()) {
+          equalizerEngine.resume().catch(() => {});
+        }
+
+        if (eng === 'html5') {
+          const audio = audioRef.current;
+          if (audio && audio.paused && !audio.ended && audio.src) {
+            audio.play().catch(() => {});
+          }
+          return;
+        }
+
         if (eng === 'youtube') {
           // Priority 1: If we have a native HTML5 audio URL cached (e.g. user was watching Video mode), hand off seamlessly!
           const cachedBg = backgroundAudioCacheRef.current.get(ct.id);
@@ -1843,12 +1893,12 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
             return;
           }
 
-          // Priority 2: Pure YouTube-only video -> keep OS Media Session alive & counter YouTube's automatic screen-lock pause
+          // Priority 2: Pure YouTube-only video -> keep OS Media Session alive & staggered auto-resume checks at 100ms, 400ms, 1000ms
           startKeepAliveSession();
           clearBgResumeTimers();
           bgResumeAttemptsRef.current = 0;
 
-          [220, 650, 1300].forEach((delay) => {
+          [100, 400, 1000].forEach((delay) => {
             const timerId = window.setTimeout(() => {
               if (
                 !document.hidden ||
@@ -1877,6 +1927,10 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         // Screen unlocked / tab returned to foreground
         clearBgResumeTimers();
         bgResumeAttemptsRef.current = 0;
+
+        if (equalizerEngine.isAttached() && playing) {
+          equalizerEngine.resume().catch(() => {});
+        }
 
         // If user had Video mode enabled before locking screen and we handed off to native HTML5 audio, seamlessly restore Video!
         if (
@@ -2439,7 +2493,11 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
     try {
-      const artSrc = currentTrack.artwork || '';
+      const fallbackArt =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/pwa-512x512.png`
+          : '/pwa-512x512.png';
+      const artSrc = currentTrack.artwork || fallbackArt;
       const artType = artSrc.endsWith('.png')
         ? 'image/png'
         : artSrc.endsWith('.webp')
@@ -2450,14 +2508,12 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         title: currentTrack.title,
         artist: currentTrack.artist,
         album: currentTrack.album || 'Sado',
-        artwork: artSrc
-          ? [
-              { src: artSrc, sizes: '96x96', type: artType },
-              { src: artSrc, sizes: '192x192', type: artType },
-              { src: artSrc, sizes: '256x256', type: artType },
-              { src: artSrc, sizes: '512x512', type: artType },
-            ]
-          : [],
+        artwork: [
+          { src: artSrc, sizes: '96x96', type: artType },
+          { src: artSrc, sizes: '192x192', type: artType },
+          { src: artSrc, sizes: '256x256', type: artType },
+          { src: artSrc, sizes: '512x512', type: artType },
+        ],
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
       navigator.mediaSession.setActionHandler('play', resumeActiveEngine);

@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Check,
+  ChevronLeft,
   Edit3,
   Play,
   Search,
@@ -10,6 +10,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { NavTab } from '../types/media';
 import { getSourceLabel } from '../utils/format';
 import { TrackArtwork } from '../components/TrackArtwork';
@@ -42,14 +43,19 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
   const [editDesc, setEditDesc] = useState(playlist?.description || '');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const { dragStyle, bindSwipeHandlers } = useSwipeDismiss({
+    enabled: true,
+    onSwipeBack: onBack,
+  });
+
   if (!playlist) {
     return (
-      <div className="py-16 text-center space-y-4">
+      <div className="safe-top-pad py-16 text-center space-y-4">
         <p className="text-base font-semibold text-white">Pleylist topilmadi</p>
         <button
           type="button"
           onClick={onBack}
-          className="px-4 py-2 rounded-full bg-white/10 text-xs font-semibold text-white hover:bg-white/15 cursor-pointer"
+          className="min-h-[44px] px-5 py-2.5 rounded-full bg-white/10 text-xs font-semibold text-white hover:bg-white/15 cursor-pointer"
         >
           Orqaga qaytish
         </button>
@@ -77,7 +83,7 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div {...bindSwipeHandlers} style={dragStyle} className="space-y-6 pb-8">
       <input
         ref={fileInputRef}
         type="file"
@@ -87,14 +93,25 @@ export const PlaylistDetailView: React.FC<PlaylistDetailViewProps> = ({
         className="hidden"
       />
 
-      <button
-        type="button"
-        onClick={onBack}
-        className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-400 hover:text-white transition-colors cursor-pointer"
-      >
-        <ArrowLeft size={16} />
-        Pleylistlarga qaytish
-      </button>
+      {/* Sticky Safe-Area Back Header */}
+      <header className="sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 safe-header pb-3 bg-[#0A0A0C]/92 backdrop-blur-xl border-b border-white/[0.07] flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.1] flex items-center justify-center text-white active:scale-95 transition-all cursor-pointer shrink-0"
+          aria-label="Pleylistlarga qaytish"
+        >
+          <ChevronLeft size={22} />
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm sm:text-base font-bold font-display text-white truncate">
+            {playlist.name}
+          </p>
+          <p className="text-[11px] text-neutral-400 truncate">
+            {playlist.tracks.length} ta trek
+          </p>
+        </div>
+      </header>
 
       {/* Playlist Header */}
       <section className="rounded-3xl bg-gradient-to-b from-[#1E1E24] to-[#121215] border border-white/[0.08] p-5 sm:p-7 flex flex-col sm:flex-row items-start sm:items-end gap-6">

@@ -9,6 +9,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import { UnifiedPlayerProvider, useUnifiedPlayer } from './context/UnifiedPlayerContext';
+import { useSwipeDismiss } from './hooks/useSwipeDismiss';
 import { NavTab } from './types/media';
 import { YouTubeView } from './views/YouTubeView';
 import { LibraryView } from './views/LibraryView';
@@ -51,6 +52,13 @@ const AppShell: React.FC = () => {
     uploadLocalFiles,
     currentTrack,
     videoPlayerMode,
+    minimizeVideoToPiP,
+    isNowPlayingOpen,
+    setIsNowPlayingOpen,
+    isQueueOpen,
+    setIsQueueOpen,
+    playlistModalTrack,
+    setPlaylistModalTrack,
     togglePlay,
     nextTrack,
     prevTrack,
@@ -63,9 +71,15 @@ const AppShell: React.FC = () => {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const mainScrollRef = useRef<HTMLDivElement | null>(null);
   const sidebarFileInputRef = useRef<HTMLInputElement | null>(null);
+  const lastTabRef = useRef<NavTab>('youtube');
 
   const handleNavigate = useCallback((tab: NavTab) => {
-    setActiveTab(tab);
+    setActiveTab((prev) => {
+      if (prev !== tab && prev !== 'playlist') {
+        lastTabRef.current = prev;
+      }
+      return tab;
+    });
     if (tab !== 'playlist') {
       setSelectedPlaylistId(null);
     }
@@ -88,6 +102,77 @@ const AppShell: React.FC = () => {
     setActiveTab('playlist');
     mainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  // Android Hardware / System Back Button (popstate) closes open overlays/players instead of exiting app
+  const activeLayerKey = playlistModalTrack
+    ? 'playlistModal'
+    : isQueueOpen
+    ? 'queue'
+    : isEqOpen
+    ? 'eq'
+    : isNowPlayingOpen
+    ? 'nowPlaying'
+    : videoPlayerMode === 'full'
+    ? 'videoFull'
+    : activeTab === 'playlist'
+    ? 'playlistDetail'
+    : null;
+
+  const pushedHistoryKeyRef = useRef<string | null>(null);
+  const activeLayerRef = useRef<string | null>(null);
+  activeLayerRef.current = activeLayerKey;
+
+  useEffect(() => {
+    if (activeLayerKey && pushedHistoryKeyRef.current !== activeLayerKey) {
+      try {
+        window.history.pushState({ sadoLayer: activeLayerKey }, '');
+        pushedHistoryKeyRef.current = activeLayerKey;
+      } catch {
+        // Ignore restricted history contexts
+      }
+    } else if (!activeLayerKey) {
+      pushedHistoryKeyRef.current = null;
+    }
+  }, [activeLayerKey]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const layer = activeLayerRef.current;
+      if (!layer) return;
+      pushedHistoryKeyRef.current = null;
+      if (layer === 'playlistModal') {
+        setPlaylistModalTrack(null);
+      } else if (layer === 'queue') {
+        setIsQueueOpen(false);
+      } else if (layer === 'eq') {
+        setIsEqOpen(false);
+      } else if (layer === 'nowPlaying') {
+        setIsNowPlayingOpen(false);
+      } else if (layer === 'videoFull') {
+        minimizeVideoToPiP();
+      } else if (layer === 'playlistDetail') {
+        handleNavigate('playlists');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [
+    handleNavigate,
+    minimizeVideoToPiP,
+    setIsEqOpen,
+    setIsNowPlayingOpen,
+    setIsQueueOpen,
+    setPlaylistModalTrack,
+  ]);
+
+  // iOS Left-Edge Swipe Right on secondary tabs (Settings / Playlists / Library) returns to previous tab
+  const hasBlockingOverlay = Boolean(
+    playlistModalTrack || isQueueOpen || isEqOpen || isNowPlayingOpen || videoPlayerMode === 'full'
+  );
+  const { bindSwipeHandlers: bindTabEdgeSwipe } = useSwipeDismiss({
+    enabled: !hasBlockingOverlay && activeTab !== 'youtube' && activeTab !== 'playlist',
+    onSwipeBack: () => handleNavigate(lastTabRef.current !== activeTab ? lastTabRef.current : 'youtube'),
+  });
 
   // Desktop keyboard shortcuts (Space play/pause, Shift+Arrow next/prev)
   useEffect(() => {
@@ -256,7 +341,8 @@ const AppShell: React.FC = () => {
          ================================================================ */}
       <main
         ref={mainScrollRef}
-        className={`flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-3 sm:pt-5 ${
+        {...bindTabEdgeSwipe}
+        className={`flex-1 min-w-0 h-full overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-0 ${
           hasFloatingMusicMini ? 'pb-48 lg:pb-28' : 'pb-32 lg:pb-12'
         }`}
       >

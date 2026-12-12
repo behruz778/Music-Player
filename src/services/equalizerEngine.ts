@@ -43,13 +43,27 @@ const VALID_PRESET_IDS = new Set<EqPresetId>([
 ]);
 
 export const DEFAULT_EQ_SETTINGS: EqualizerSettings = {
-  enabled: true,
+  enabled: false,
   preset: 'flat',
   bands: [0, 0, 0, 0, 0],
   reverb: 0,
   bassBoost: 0,
   preamp: 1,
 };
+
+/**
+ * Returns true ONLY when the user has actively enabled custom EQ / spatial processing.
+ * Keeping <audio> detached from AudioContext when false prevents iOS Safari/PWA from
+ * suspending playback when the screen locks.
+ */
+export function isEqualizerProcessingActive(settings: EqualizerSettings): boolean {
+  if (!settings.enabled) return false;
+  const hasBandGain = settings.bands.some((db) => Math.abs(db) > 0.05);
+  const hasBass = (settings.bassBoost ?? 0) > 0.05;
+  const hasReverb = (settings.reverb ?? 0) > 0.01;
+  const hasPreamp = Math.abs((settings.preamp ?? 1) - 1) > 0.01;
+  return hasBandGain || hasBass || hasReverb || hasPreamp;
+}
 
 function normalizePresetId(raw: unknown): EqPresetId {
   if (raw === 'electronic' || raw === 'club') {
@@ -81,7 +95,7 @@ export function loadEqualizerSettings(): EqualizerSettings {
     const defaultReverb = preset === 'hall' ? 0.45 : 0;
 
     return {
-      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+      enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : false,
       preset,
       bands,
       reverb: clamp(
@@ -182,6 +196,11 @@ class SadoEqualizerEngine {
     try {
       if (!this.ctx) {
         this.ctx = new AudioCtx();
+        this.ctx.onstatechange = () => {
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        };
       }
 
       if (!this.sourceNode || this.connectedEl !== audioEl) {

@@ -248,9 +248,9 @@ export const YouTubeView: React.FC = () => {
   return (
     <div className="space-y-4 pb-8">
       {/* ================================================================
-          Clean YouTube Dark Top Header with Branding, Bell & Expandable Search
+          Clean YouTube Dark Top Header with Universal Safe-Area Support
          ================================================================ */}
-      <header className="sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-[#0A0A0C]/90 backdrop-blur-xl border-b border-white/[0.07]">
+      <header className="sticky top-0 z-30 -mx-4 sm:-mx-6 px-4 sm:px-6 safe-header pb-3 bg-[#0A0A0C]/92 backdrop-blur-xl border-b border-white/[0.07]">
         <div className="flex items-center justify-between gap-2.5">
           {/* Left Branding (collapses nicely on mobile when search is expanded) */}
           {!searchOpen && (
@@ -285,7 +285,7 @@ export const YouTubeView: React.FC = () => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="YouTube qidirish yoki havola joylashtirish..."
-                  className="w-full h-10 pl-10 pr-9 rounded-full bg-[#16161B] border border-white/[0.14] text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#FF2D55] transition-colors"
+                  className="w-full min-h-[44px] h-11 pl-10 pr-11 rounded-full bg-[#16161B] border border-white/[0.14] text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#FF2D55] transition-colors"
                 />
                 {searchQuery && (
                   <button
@@ -294,10 +294,10 @@ export const YouTubeView: React.FC = () => {
                       setSearchQuery('');
                       searchInputRef.current?.focus();
                     }}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-300 cursor-pointer"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-neutral-300 cursor-pointer"
                     aria-label="Tozalash"
                   >
-                    <X size={13} />
+                    <X size={15} />
                   </button>
                 )}
               </div>
@@ -307,21 +307,21 @@ export const YouTubeView: React.FC = () => {
                   setSearchOpen(false);
                   setSearchQuery('');
                 }}
-                className="px-3 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.12] text-xs font-semibold text-neutral-200 cursor-pointer shrink-0"
+                className="min-h-[44px] px-3.5 h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-neutral-200 cursor-pointer shrink-0"
               >
                 Bekor
               </button>
             </div>
           ) : (
             <div className="flex items-center gap-2 shrink-0">
-              {/* Desktop quick search pill / Mobile search icon */}
+              {/* Desktop quick search pill / Mobile 44x44 search icon */}
               <button
                 type="button"
                 onClick={handleOpenSearch}
-                className="h-9 px-3 sm:px-4 rounded-full bg-[#16161B] hover:bg-[#1E1E24] border border-white/[0.1] flex items-center gap-2 text-xs text-neutral-400 hover:text-white transition-colors cursor-pointer"
+                className="min-w-[44px] min-h-[44px] h-11 px-3 sm:px-4 rounded-full bg-[#16161B] hover:bg-[#1E1E24] border border-white/[0.1] flex items-center justify-center gap-2 text-xs text-neutral-400 hover:text-white transition-colors cursor-pointer"
                 aria-label="YouTube qidirish"
               >
-                <Search size={15} className="text-neutral-300" />
+                <Search size={17} className="text-neutral-200" />
                 <span className="hidden sm:inline">YouTube video yoki qo‘shiq qidirish...</span>
               </button>
 
@@ -329,7 +329,7 @@ export const YouTubeView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsEqOpen(true)}
-                className={`relative w-9 h-9 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                className={`relative min-w-[44px] min-h-[44px] w-11 h-11 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
                   eqSettings.enabled && (eqSettings.preset !== 'flat' || (eqSettings.reverb ?? 0) > 0)
                     ? 'bg-[#FF9F0A]/15 border-[#FF9F0A]/40 text-[#FF9F0A]'
                     : 'bg-[#16161B] hover:bg-[#1E1E24] border-white/[0.1] text-neutral-200 hover:text-white'
@@ -337,7 +337,7 @@ export const YouTubeView: React.FC = () => {
                 aria-label="Ekvalayzer"
                 title="Ekvalayzerni ochish"
               >
-                <Sliders size={15} />
+                <Sliders size={17} />
               </button>
 
               {/* Working Notification Bell with Popover */}
@@ -349,13 +349,13 @@ export const YouTubeView: React.FC = () => {
                     setNotifOpen(next);
                     if (next) markNotificationsRead();
                   }}
-                  className="relative w-9 h-9 rounded-full bg-[#16161B] hover:bg-[#1E1E24] border border-white/[0.1] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer"
+                  className="relative min-w-[44px] min-h-[44px] w-11 h-11 rounded-full bg-[#16161B] hover:bg-[#1E1E24] border border-white/[0.1] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer"
                   aria-label="Bildirishnomalar"
                   title="Bildirishnomalar"
                 >
-                  <Bell size={16} />
+                  <Bell size={18} />
                   {unreadNotificationCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#FF2D55] text-[10px] font-bold text-white flex items-center justify-center">
+                    <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#FF2D55] text-[10px] font-bold text-white flex items-center justify-center">
                       {unreadNotificationCount}
                     </span>
                   )}
