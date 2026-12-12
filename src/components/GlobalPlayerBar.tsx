@@ -16,9 +16,76 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerState, usePlayerTime } from '../context/UnifiedPlayerContext';
 import { formatTime } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
+
+const MobileMiniProgressBar: React.FC<{ fallbackDuration: number }> = React.memo(
+  ({ fallbackDuration }) => {
+    const { currentTime, duration } = usePlayerTime();
+    const effectiveDuration = duration || fallbackDuration || 0;
+    const progressPct =
+      effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+
+    return (
+      <div className="absolute inset-x-5 bottom-0 h-[2.5px] bg-white/10 rounded-full overflow-hidden pointer-events-none">
+        <div
+          className="h-full bg-gradient-to-r from-[#FF9F0A] to-[#FFB340] transition-[width] duration-200"
+          style={{ width: `${progressPct}%` }}
+        />
+      </div>
+    );
+  }
+);
+MobileMiniProgressBar.displayName = 'MobileMiniProgressBar';
+
+const DesktopProgressScrubber: React.FC<{
+  fallbackDuration: number;
+  onSeek: (time: number) => void;
+}> = React.memo(({ fallbackDuration, onSeek }) => {
+  const { currentTime, duration, buffered } = usePlayerTime();
+  const effectiveDuration = duration || fallbackDuration || 0;
+  const progressPct =
+    effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+  const bufferedPct =
+    effectiveDuration > 0 ? Math.min(100, (buffered / effectiveDuration) * 100) : 0;
+
+  return (
+    <div className="w-full flex items-center gap-2.5">
+      <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-9 text-right">
+        {formatTime(currentTime)}
+      </span>
+      <div className="relative flex-1 h-4 flex items-center group">
+        <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden relative">
+          {bufferedPct > progressPct && (
+            <div
+              className="absolute inset-y-0 left-0 bg-white/25 rounded-full"
+              style={{ width: `${bufferedPct}%` }}
+            />
+          )}
+          <div
+            className="relative h-full bg-[#FF9F0A] rounded-full"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(effectiveDuration, 1)}
+          step={0.5}
+          value={Math.min(currentTime, Math.max(effectiveDuration, 1))}
+          onChange={(e) => onSeek(Number(e.target.value))}
+          className="sado-range absolute inset-0 w-full opacity-0 group-hover:opacity-100 focus:opacity-100"
+          aria-label="Trek vaqtini surish"
+        />
+      </div>
+      <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-9">
+        {formatTime(effectiveDuration)}
+      </span>
+    </div>
+  );
+});
+DesktopProgressScrubber.displayName = 'DesktopProgressScrubber';
 
 export const GlobalPlayerBar: React.FC = () => {
   const {
@@ -48,16 +115,12 @@ export const GlobalPlayerBar: React.FC = () => {
     setIsNowPlayingOpen,
     isQueueOpen,
     setIsQueueOpen,
-  } = useUnifiedPlayer();
-  const { currentTime, duration } = usePlayerTime();
+  } = usePlayerState();
 
   // Mutually exclusive: hide Music Mini-Player whenever YouTube Video or PiP is active!
   if (!currentTrack || videoPlayerMode !== 'none') return null;
 
   const liked = isTrackLiked(currentTrack.id);
-  const effectiveDuration = duration || currentTrack.duration || 0;
-  const progressPct =
-    effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
   const isLongTitle = currentTrack.title.length > 26;
   const hasSleepTimer = sleepTimerMode !== 'off';
 
@@ -146,13 +209,8 @@ export const GlobalPlayerBar: React.FC = () => {
             </button>
           </div>
 
-          {/* Thin Glowing Progress Bar Along Bottom Edge */}
-          <div className="absolute inset-x-5 bottom-0 h-[2.5px] bg-white/10 rounded-full overflow-hidden pointer-events-none">
-            <div
-              className="h-full bg-gradient-to-r from-[#FF9F0A] to-[#FFB340] shadow-[0_0_10px_#FF9F0A] transition-[width] duration-200"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
+          {/* Thin Progress Bar Along Bottom Edge (isolated time subscriber) */}
+          <MobileMiniProgressBar fallbackDuration={currentTrack.duration} />
         </div>
       </div>
 
@@ -262,32 +320,7 @@ export const GlobalPlayerBar: React.FC = () => {
               </button>
             </div>
 
-            <div className="w-full flex items-center gap-2.5">
-              <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-9 text-right">
-                {formatTime(currentTime)}
-              </span>
-              <div className="relative flex-1 h-4 flex items-center group">
-                <div className="w-full h-1 rounded-full bg-white/15 overflow-hidden">
-                  <div
-                    className="h-full bg-[#FF9F0A] rounded-full shadow-[0_0_8px_#FF9F0A]"
-                    style={{ width: `${progressPct}%` }}
-                  />
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={Math.max(effectiveDuration, 1)}
-                  step={0.5}
-                  value={Math.min(currentTime, Math.max(effectiveDuration, 1))}
-                  onChange={(e) => seek(Number(e.target.value))}
-                  className="sado-range absolute inset-0 w-full opacity-0 group-hover:opacity-100 focus:opacity-100"
-                  aria-label="Trek vaqtini surish"
-                />
-              </div>
-              <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-9">
-                {formatTime(effectiveDuration)}
-              </span>
-            </div>
+            <DesktopProgressScrubber fallbackDuration={currentTrack.duration} onSeek={seek} />
           </div>
 
           {/* Right: Sleep Timer Indicator, EQ Shortcut, Queue, Volume, Expand */}

@@ -1,6 +1,6 @@
 {
-  "summary":  "Implementation plan to fix four critical engineering issues in Sado: splitting player state vs. high-frequency time contexts for smooth 60fps performance, hardening iOS/Android background and lock-screen playback, enforcing a synchronous single-audio playback lock to eliminate overlapping streams, and adding native pull-to-refresh to the main YouTube feed.",
-  "updatedAt":  "2026-12-12T15:26:42.715101686Z",
+  "summary":  "iOS Safari PWA va Chrome uchun 60 FPS GPU optimizatsiyasi, 250ms throttled PlayerTimeContext ajratilishi, fon audio ijrosi, yagona audio qulfi va 3-treklik LRU Blob URL xotira tozalash rejasi.",
+  "updatedAt":  "2026-12-12T16:06:19.017813834Z",
   "requestFeedback":  true,
   "userFacing":  true
 }

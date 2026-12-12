@@ -29,42 +29,41 @@ body {
   font-family: var(--font-sans);
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: contain;
+  overscroll-behavior-y: none;
 }
 
 /* ==========================================================================
-   Apple-style Liquid Glass Surfaces (STRICTLY for floating bars, pills,
-   docks, modals, and PiP controls — NEVER on scrolling list items)
+   Apple-style Liquid Glass Surfaces (Capped at max blur(12px) for iOS Safari
+   60 FPS GPU efficiency — NEVER used on scrolling list items)
    ========================================================================== */
 .liquid-glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  background: rgba(24, 24, 29, 0.72);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
   border: 1px solid var(--glass-border);
   box-shadow:
     var(--glass-specular),
-    0 12px 36px rgba(0, 0, 0, 0.52);
+    0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .liquid-glass-strong {
-  background: var(--glass-bg-strong);
-  backdrop-filter: blur(32px) saturate(200%);
-  -webkit-backdrop-filter: blur(32px) saturate(200%);
+  background: rgba(18, 18, 22, 0.86);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 18px 48px rgba(0, 0, 0, 0.65);
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 14px 36px rgba(0, 0, 0, 0.56);
 }
 
 .liquid-glass-pill {
-  background: rgba(28, 28, 32, 0.62);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  background: rgba(26, 26, 31, 0.78);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 10px 34px rgba(0, 0, 0, 0.58),
-    0 2px 8px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 8px 24px rgba(0, 0, 0, 0.5);
 }
 
 .liquid-glass-chip {
@@ -101,15 +100,17 @@ body {
   }
 }
 
-/* List & feed virtualization via CSS content-visibility */
+/* List & feed virtualization via CSS content-visibility + layout/paint containment */
 .sado-list-item {
   content-visibility: auto;
-  contain-intrinsic-size: auto 64px;
+  contain-intrinsic-size: 64px;
+  contain: layout style paint;
 }
 
 .sado-feed-card {
   content-visibility: auto;
-  contain-intrinsic-size: auto 310px;
+  contain-intrinsic-size: 310px;
+  contain: layout style paint;
 }
 
 /* Custom thin dark scrollbar */

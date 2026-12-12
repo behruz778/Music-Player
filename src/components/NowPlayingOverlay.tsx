@@ -20,7 +20,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerState, usePlayerTime } from '../context/UnifiedPlayerContext';
 import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { getPresetLabel } from '../services/equalizerEngine';
 import { SleepTimerMode } from '../types/media';
@@ -40,6 +40,54 @@ const WAVEFORM_BARS = [
   32, 54, 42, 76, 60, 88, 52, 68, 94, 72, 46, 82, 66, 90, 56, 74, 86, 48, 62, 92,
   58, 70, 84, 44, 78, 64, 96, 52, 68, 80, 46, 74, 60, 86, 54, 40,
 ];
+
+const NowPlayingSeekBar: React.FC<{
+  fallbackDuration: number;
+  onSeek: (time: number) => void;
+}> = React.memo(({ fallbackDuration, onSeek }) => {
+  const { currentTime, duration } = usePlayerTime();
+  const effectiveDuration = duration || fallbackDuration || 0;
+  const progressPct =
+    effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+
+  return (
+    <div className="space-y-2">
+      <div className="relative h-10 flex items-center">
+        <div className="w-full h-9 flex items-center justify-between gap-[3px] pointer-events-none">
+          {WAVEFORM_BARS.map((heightPct, i) => {
+            const barPct = ((i + 0.5) / WAVEFORM_BARS.length) * 100;
+            const isFilled = barPct <= progressPct;
+            return (
+              <span
+                key={i}
+                className={`flex-1 rounded-full transition-colors duration-150 ${
+                  isFilled ? 'bg-[#FF9F0A]' : 'bg-white/20'
+                }`}
+                style={{ height: `${heightPct}%` }}
+              />
+            );
+          })}
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(effectiveDuration, 1)}
+          step={0.5}
+          value={Math.min(currentTime, Math.max(effectiveDuration, 1))}
+          onChange={(e) => onSeek(Number(e.target.value))}
+          className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          aria-label="Trek vaqtini surish"
+        />
+      </div>
+
+      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-neutral-400">
+        <span>{formatTime(currentTime)}</span>
+        <span>{formatTime(effectiveDuration)}</span>
+      </div>
+    </div>
+  );
+});
+NowPlayingSeekBar.displayName = 'NowPlayingSeekBar';
 
 export const NowPlayingOverlay: React.FC = () => {
   const {
@@ -78,8 +126,7 @@ export const NowPlayingOverlay: React.FC = () => {
     downloadTrack,
     downloadingIds,
     jumpToQueueIndex,
-  } = useUnifiedPlayer();
-  const { currentTime, duration } = usePlayerTime();
+  } = usePlayerState();
 
   const [activeSubPanel, setActiveSubPanel] = useState<'cover' | 'queue' | 'info'>('cover');
   const [showSleepMenu, setShowSleepMenu] = useState(false);
@@ -101,9 +148,6 @@ export const NowPlayingOverlay: React.FC = () => {
 
   const liked = isTrackLiked(currentTrack.id);
   const isDownloading = Boolean(downloadingIds[currentTrack.id]);
-  const effectiveDuration = duration || currentTrack.duration || 0;
-  const progressPct =
-    effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
   const hasSleepTimer = sleepTimerMode !== 'off';
 
   const handleOpenEqualizer = () => {
@@ -127,17 +171,17 @@ export const NowPlayingOverlay: React.FC = () => {
       style={dragStyle}
       className="fixed inset-0 z-50 bg-[#0A0A0C] text-white flex flex-col overflow-hidden animate-spring-in"
     >
-      {/* Dynamic Blurred Album-Art Background */}
+      {/* Lightweight Blurred Album-Art Background (max 12px blur for iOS Safari thermal safety) */}
       {currentTrack.artwork && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-cover bg-center scale-125 blur-[70px] opacity-35 saturate-150 transition-all duration-700 pointer-events-none"
+          className="absolute inset-0 bg-cover bg-center scale-110 blur-[12px] opacity-25 transition-opacity duration-500 pointer-events-none"
           style={{ backgroundImage: `url(${currentTrack.artwork})` }}
         />
       )}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-b from-[#0A0A0C]/75 via-[#0A0A0C]/80 to-[#0A0A0C]/98 pointer-events-none"
+        className="absolute inset-0 bg-gradient-to-b from-[#0A0A0C]/80 via-[#0A0A0C]/88 to-[#0A0A0C]/98 pointer-events-none"
       />
 
       {/* Top Glass Header (Universal Safe-Area Below Dynamic Island / Notch) */}
@@ -403,41 +447,8 @@ export const NowPlayingOverlay: React.FC = () => {
             </div>
           )}
 
-          {/* Seekable Waveform Progress Bar */}
-          <div className="space-y-2">
-            <div className="relative h-10 flex items-center">
-              <div className="w-full h-9 flex items-center justify-between gap-[3px] pointer-events-none">
-                {WAVEFORM_BARS.map((heightPct, i) => {
-                  const barPct = ((i + 0.5) / WAVEFORM_BARS.length) * 100;
-                  const isFilled = barPct <= progressPct;
-                  return (
-                    <span
-                      key={i}
-                      className={`flex-1 rounded-full transition-colors duration-150 ${
-                        isFilled ? 'bg-[#FF9F0A] shadow-[0_0_8px_rgba(255,159,10,0.45)]' : 'bg-white/20'
-                      }`}
-                      style={{ height: `${heightPct}%` }}
-                    />
-                  );
-                })}
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(effectiveDuration, 1)}
-                step={0.5}
-                value={Math.min(currentTime, Math.max(effectiveDuration, 1))}
-                onChange={(e) => seek(Number(e.target.value))}
-                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                aria-label="Trek vaqtini surish"
-              />
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-neutral-400">
-              <span>{formatTime(currentTime)}</span>
-              <span>{formatTime(effectiveDuration)}</span>
-            </div>
-          </div>
+          {/* Seekable Waveform Progress Bar (isolated time subscriber) */}
+          <NowPlayingSeekBar fallbackDuration={currentTrack.duration} onSeek={seek} />
 
           {/* Primary Transport Controls */}
           <div className="flex items-center justify-between">

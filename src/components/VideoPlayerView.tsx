@@ -19,12 +19,60 @@ import {
   Tv,
   X,
 } from 'lucide-react';
-import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerState, usePlayerTime } from '../context/UnifiedPlayerContext';
 import { useSwipeDismiss } from '../hooks/useSwipeDismiss';
 import { formatTime } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
 
 const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+
+const VideoSeekBar: React.FC<{
+  fallbackDuration: number;
+  onSeek: (time: number) => void;
+}> = React.memo(({ fallbackDuration, onSeek }) => {
+  const { currentTime, duration, buffered } = usePlayerTime();
+  const effectiveDuration = duration || fallbackDuration || 0;
+  const progressPct =
+    effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
+  const bufferedPct =
+    effectiveDuration > 0 ? Math.min(100, (buffered / effectiveDuration) * 100) : 0;
+
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-10 text-right">
+        {formatTime(currentTime)}
+      </span>
+      <div className="relative flex-1 h-5 flex items-center">
+        <div className="relative w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
+          {bufferedPct > progressPct && (
+            <div
+              className="absolute inset-y-0 left-0 bg-white/25 rounded-full"
+              style={{ width: `${bufferedPct}%` }}
+            />
+          )}
+          <div
+            className="relative h-full bg-[#FF0033] rounded-full"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(effectiveDuration, 1)}
+          step={0.5}
+          value={Math.min(currentTime, Math.max(effectiveDuration, 1))}
+          onChange={(e) => onSeek(Number(e.target.value))}
+          className="sado-range absolute inset-0 w-full opacity-0 hover:opacity-100 focus:opacity-100"
+          aria-label="Video vaqtini surish"
+        />
+      </div>
+      <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-10">
+        {formatTime(effectiveDuration)}
+      </span>
+    </div>
+  );
+});
+VideoSeekBar.displayName = 'VideoSeekBar';
 
 export const VideoPlayerView: React.FC = () => {
   const {
@@ -53,8 +101,7 @@ export const VideoPlayerView: React.FC = () => {
     downloadingIds,
     registerFullVideoSlot,
     watchProgress,
-  } = useUnifiedPlayer();
-  const { currentTime, duration, buffered } = usePlayerTime();
+  } = usePlayerState();
 
   const [isTheater, setIsTheater] = useState(false);
   const [showDesc, setShowDesc] = useState(false);
@@ -78,9 +125,6 @@ export const VideoPlayerView: React.FC = () => {
   const liked = isTrackLiked(currentTrack.id);
   const savedWatchLater = isInWatchLater(currentTrack.id);
   const isDownloading = Boolean(downloadingIds[currentTrack.id]);
-  const effectiveDuration = duration || currentTrack.duration || 0;
-  const progressPct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
-  const bufferedPct = effectiveDuration > 0 ? Math.min(100, (buffered / effectiveDuration) * 100) : 0;
 
   const handleFullscreen = () => {
     try {
@@ -214,39 +258,8 @@ export const VideoPlayerView: React.FC = () => {
 
             {/* Custom Responsive Video Control Deck */}
             <div className="rounded-2xl bg-[#121215] border border-white/[0.08] p-3.5 space-y-3">
-              {/* Seek bar */}
-              <div className="flex items-center gap-2.5">
-                <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-10 text-right">
-                  {formatTime(currentTime)}
-                </span>
-                <div className="relative flex-1 h-5 flex items-center">
-                  <div className="relative w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
-                    {bufferedPct > progressPct && (
-                      <div
-                        className="absolute inset-y-0 left-0 bg-white/25 rounded-full"
-                        style={{ width: `${bufferedPct}%` }}
-                      />
-                    )}
-                    <div
-                      className="relative h-full bg-[#FF0033] rounded-full"
-                      style={{ width: `${progressPct}%` }}
-                    />
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(effectiveDuration, 1)}
-                    step={0.5}
-                    value={Math.min(currentTime, Math.max(effectiveDuration, 1))}
-                    onChange={(e) => seek(Number(e.target.value))}
-                    className="sado-range absolute inset-0 w-full opacity-0 hover:opacity-100 focus:opacity-100"
-                    aria-label="Video vaqtini surish"
-                  />
-                </div>
-                <span className="text-[11px] font-mono tabular-nums text-neutral-400 w-10">
-                  {formatTime(effectiveDuration)}
-                </span>
-              </div>
+              {/* Seek bar (isolated time subscriber) */}
+              <VideoSeekBar fallbackDuration={currentTrack.duration} onSeek={seek} />
 
               {/* Transport + Speed + PiP */}
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -343,7 +356,8 @@ export const VideoPlayerView: React.FC = () => {
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-white truncate">{currentTrack.artist}</p>
                     <p className="text-xs text-neutral-400">
-                      {currentTrack.viewsText || 'YouTube Video'} · {formatTime(effectiveDuration)}
+                      {currentTrack.viewsText || 'YouTube Video'}
+                      {currentTrack.duration > 0 ? ` · ${formatTime(currentTrack.duration)}` : ''}
                     </p>
                   </div>
                 </div>

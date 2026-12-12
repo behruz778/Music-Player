@@ -529,6 +529,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     autoplay: boolean;
   } | null>(null);
   const localUrlCacheRef = useRef<Map<string, string>>(new Map());
+  const LOCAL_URL_LRU_LIMIT = 3;
   const fullLengthCacheRef = useRef<Map<string, { youtubeId: string; duration: number }>>(
     new Map()
   );
@@ -537,6 +538,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   >(new Map());
   const playbackRequestIdRef = useRef(0);
   const ytPollRef = useRef<number | null>(null);
+  const lastHtmlTimeUpdateRef = useRef(0);
   const userPausedRef = useRef(false);
   const autoSwitchedToBgAudioRef = useRef(false);
   const bgResumeAttemptsRef = useRef(0);
@@ -1443,8 +1445,12 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
         if (track.source === 'local') {
           const fileKey = track.localFileId || track.id;
-          const cached = localUrlCacheRef.current.get(fileKey);
+          const cache = localUrlCacheRef.current;
+          const cached = cache.get(fileKey);
           if (cached) {
+            // Refresh LRU recency so the last 3 played local tracks remain warm
+            cache.delete(fileKey);
+            cache.set(fileKey, cached);
             resolvedSrc = cached;
           } else {
             primeMainAudioGesture();
@@ -1459,7 +1465,17 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
               return;
             }
             const objUrl = URL.createObjectURL(blob);
-            localUrlCacheRef.current.set(fileKey, objUrl);
+            cache.set(fileKey, objUrl);
+            // Bounded 3-track LRU eviction: revoke older Blob URLs immediately to prevent iOS Safari RAM pressure
+            while (cache.size > LOCAL_URL_LRU_LIMIT) {
+              const oldestKey = cache.keys().next().value as string | undefined;
+              if (!oldestKey || oldestKey === fileKey) break;
+              const oldestUrl = cache.get(oldestKey);
+              cache.delete(oldestKey);
+              if (oldestUrl) {
+                URL.revokeObjectURL(oldestUrl);
+              }
+            }
             resolvedSrc = objUrl;
           }
         }
@@ -1698,9 +1714,17 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       if (stateRef.current.activeEngine === 'html5') {
         const pos = audio.currentTime || 0;
         stateRef.current.currentTime = pos;
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (pos > 0 && now - lastHtmlTimeUpdateRef.current < 250) {
+          return;
+        }
+        lastHtmlTimeUpdateRef.current = now;
         setCurrentTime(pos);
         updateHtmlBuffered();
-        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : stateRef.current.duration;
+        const dur =
+          Number.isFinite(audio.duration) && audio.duration > 0
+            ? audio.duration
+            : stateRef.current.duration;
         if (dur > 0) {
           syncMediaSessionPosition(pos, dur, stateRef.current.playbackRate);
           if (stateRef.current.currentTrack) {
@@ -2565,6 +2589,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       const ct = stateRef.current.currentTrack;
       if (!ct) return;
       const clamped = Math.max(0, seconds);
+      lastHtmlTimeUpdateRef.current = 0;
       setCurrentTime(clamped);
 
       if (stateRef.current.activeEngine === 'youtube') {
@@ -3280,11 +3305,17 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     <PlayerStateContext.Provider value={stateValue}>
       <PlayerTimeContext.Provider value={timeValue}>
         {/* DOM-attached audio elements ensure uninterrupted iOS Safari & Android Chrome lock-screen playback */}
-        <audio ref={audioRef} preload="auto" playsInline className="hidden" aria-hidden="true" />
+        <audio
+          ref={audioRef}
+          preload="metadata"
+          playsInline
+          className="hidden"
+          aria-hidden="true"
+        />
         <audio
           ref={keepAliveAudioRef}
           loop
-          preload="auto"
+          preload="metadata"
           playsInline
           className="hidden"
           aria-hidden="true"

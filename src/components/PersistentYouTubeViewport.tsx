@@ -1,6 +1,21 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Maximize2, Pause, Play, X } from 'lucide-react';
-import { usePlayerTime, useUnifiedPlayer } from '../context/UnifiedPlayerContext';
+import { usePlayerState, usePlayerTime } from '../context/UnifiedPlayerContext';
+
+const PiPProgressBar: React.FC = React.memo(() => {
+  const { currentTime, duration } = usePlayerTime();
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
+  return (
+    <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20 pointer-events-none">
+      <div
+        className="h-full bg-[#FF0033] transition-[width] duration-200"
+        style={{ width: `${progressPct}%` }}
+      />
+    </div>
+  );
+});
+PiPProgressBar.displayName = 'PiPProgressBar';
 
 interface SlotRect {
   top: number;
@@ -36,8 +51,7 @@ export const PersistentYouTubeViewport: React.FC = () => {
     isNowPlayingOpen,
     registerYouTubeHost,
     fullVideoSlotEl,
-  } = useUnifiedPlayer();
-  const { currentTime, duration } = usePlayerTime();
+  } = usePlayerState();
 
   const [slotRect, setSlotRect] = useState<SlotRect | null>(null);
   const [viewportSize, setViewportSize] = useState(() => ({
@@ -180,8 +194,6 @@ export const PersistentYouTubeViewport: React.FC = () => {
     setDragPos(null);
   };
 
-  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-
   let containerStyle: React.CSSProperties;
   let containerClass = 'overflow-hidden bg-black';
 
@@ -295,12 +307,7 @@ export const PersistentYouTubeViewport: React.FC = () => {
               {currentTrack?.title}
             </p>
           </div>
-          <div className="absolute inset-x-0 bottom-0 h-[3px] bg-white/20 pointer-events-none">
-            <div
-              className="h-full bg-[#FF0033] transition-[width] duration-200"
-              style={{ width: `${progressPct}%` }}
-            />
-          </div>
+          <PiPProgressBar />
         </div>
       )}
     </div>

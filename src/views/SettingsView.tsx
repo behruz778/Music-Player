@@ -134,6 +134,8 @@ export const SettingsView: React.FC = () => {
                 <img
                   src={ytChannel?.avatar || ytUser.photoURL || ''}
                   alt={ytChannel?.title || ytUser.displayName || 'YouTube'}
+                  loading="lazy"
+                  decoding="async"
                   className="w-10 h-10 rounded-full object-cover border border-white/15 shrink-0"
                 />
               ) : (
