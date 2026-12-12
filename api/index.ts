@@ -1064,10 +1064,15 @@ export function createApiApp() {
   });
 
   router.get('/youtube/trending', async (req: Request, res: Response) => {
-    const category = String(req.query.category || 'uzbek').toLowerCase();
+    const category = String(req.query.category || 'all').toLowerCase();
     const queryMap: Record<string, string> = {
+      all: "o'zbekcha yangi qo'shiqlar 2025 2026 official music video",
       uzbek: "o'zbekcha yangi qo'shiqlar 2025 2026 official music video",
+      music: 'top official music videos 2025 2026 global uzbek',
       hits: 'global top music hits 2025 2026 official audio',
+      live: 'live concert acoustic performance music session',
+      gaming: 'gaming soundtrack epic music mix highlights',
+      podcasts: "o'zbekcha podkast suhbat intervyu youtube",
       rap: "konsta o'zbek rep yangi treklar",
       lofi: 'lofi hip hop chill beats mix study',
       electronic: 'electronic house melodic bass mix official',
@@ -1075,7 +1080,7 @@ export function createApiApp() {
       retro: "yulduz usmonova ozodbek nazarbekov sevara nazarkhan qo'shiqlari",
     };
 
-    const q = queryMap[category] || queryMap.uzbek;
+    const q = queryMap[category] || queryMap.all;
     try {
       const tracks = await searchYouTubeViaInnertube(q, 18);
       res.json({ tracks, category });
@@ -1241,6 +1246,81 @@ export function createApiApp() {
       res.status(404).json({ error: 'Audio oqimi topilmadi' });
     } catch {
       res.status(502).json({ error: 'Audio qidirishda xatolik' });
+    }
+  });
+
+  // Same-origin audio stream proxy with Range support so Web Audio API Equalizer works cleanly without CORS silence
+  router.get('/music/stream', async (req: Request, res: Response) => {
+    const rawUrl = String(req.query.url || '').trim();
+    const safeUrl = isAllowedDownloadUrl(rawUrl);
+    if (!safeUrl) {
+      res.status(400).json({ error: 'Ruxsat etilmagan audio manzili' });
+      return;
+    }
+
+    try {
+      const upstreamHeaders: Record<string, string> = {
+        'User-Agent': 'Mozilla/5.0 (compatible; SadoAudio/1.0)',
+      };
+      if (typeof req.headers.range === 'string' && req.headers.range.startsWith('bytes=')) {
+        upstreamHeaders.Range = req.headers.range;
+      }
+
+      const upstream = await fetch(safeUrl.toString(), {
+        headers: upstreamHeaders,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(25_000),
+      });
+
+      if (!upstream.ok && upstream.status !== 206) {
+        res.status(502).json({ error: 'Audio oqimini ochib bo‘lmadi' });
+        return;
+      }
+
+      if (upstream.url && !isAllowedDownloadUrl(upstream.url)) {
+        res.status(403).json({ error: "Yo'naltirilgan manzil ruxsat etilmagan" });
+        return;
+      }
+
+      res.status(upstream.status);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
+      res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
+      const contentLen = upstream.headers.get('content-length');
+      if (contentLen) res.setHeader('Content-Length', contentLen);
+      const contentRange = upstream.headers.get('content-range');
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+
+      const reader = upstream.body.getReader();
+      let closed = false;
+      req.on('close', () => {
+        closed = true;
+        reader.cancel().catch(() => {});
+      });
+
+      while (!closed) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && !closed) {
+          const canContinue = res.write(Buffer.from(value));
+          if (!canContinue) {
+            await new Promise<void>((resolve) => res.once('drain', resolve));
+          }
+        }
+      }
+      if (!closed) res.end();
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Audio oqimi vaqti tugadi' });
+      } else {
+        res.end();
+      }
     }
   });
 

@@ -609,14 +609,54 @@ async function searchYouTubeDirectWithApi(
   });
 }
 
+const YT_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const ytMemoryCache = new Map<string, { expiresAt: number; value: unknown }>();
+
+function readYtCache<T>(key: string): T | null {
+  const mem = ytMemoryCache.get(key);
+  if (mem && mem.expiresAt > Date.now()) {
+    return mem.value as T;
+  }
+  try {
+    const raw = sessionStorage.getItem(`sado_yt_cache:${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { expiresAt: number; value: T };
+    if (parsed.expiresAt > Date.now()) {
+      ytMemoryCache.set(key, parsed);
+      return parsed.value;
+    }
+    sessionStorage.removeItem(`sado_yt_cache:${key}`);
+  } catch {
+    // ignore storage limits
+  }
+  return null;
+}
+
+function writeYtCache<T>(key: string, value: T, ttlMs = YT_CACHE_TTL_MS): void {
+  const entry = { expiresAt: Date.now() + ttlMs, value };
+  ytMemoryCache.set(key, entry);
+  try {
+    sessionStorage.setItem(`sado_yt_cache:${key}`, JSON.stringify(entry));
+  } catch {
+    // ignore quota exceeded
+  }
+}
+
 export async function fetchLiveYouTubeTrending(
   category: YouTubeCategory
 ): Promise<UnifiedTrack[]> {
+  const cacheKey = `trending:${category}`;
+  const cached = readYtCache<UnifiedTrack[]>(cacheKey);
+  if (cached && cached.length > 0) return cached;
+
   try {
     const res = await fetch(`/api/youtube/trending?category=${encodeURIComponent(category)}`);
     if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
       const data = (await res.json()) as { tracks?: UnifiedTrack[] };
-      if (data.tracks && data.tracks.length > 0) return data.tracks;
+      if (data.tracks && data.tracks.length > 0) {
+        writeYtCache(cacheKey, data.tracks);
+        return data.tracks;
+      }
     }
   } catch {
     // fallback below
@@ -626,8 +666,13 @@ export async function fetchLiveYouTubeTrending(
   const token = getYouTubeAccessToken();
   if (token) {
     const queryMap: Record<YouTubeCategory, string> = {
+      all: "o'zbekcha yangi qo'shiqlar official music video",
       uzbek: "o'zbekcha yangi qo'shiqlar official music video",
+      music: 'top official music videos global uzbek',
       hits: 'global top music hits official audio',
+      live: 'live concert acoustic session music',
+      gaming: 'gaming soundtrack epic music mix',
+      podcasts: "o'zbekcha podkast suhbat intervyu",
       rap: "konsta o'zbek rep treklar",
       lofi: 'lofi hip hop chill beats mix',
       electronic: 'electronic house melodic bass official',
@@ -635,16 +680,22 @@ export async function fetchLiveYouTubeTrending(
       retro: 'yulduz usmonova ozodbek nazarbekov sevara nazarkhan',
     };
     try {
-      const direct = await searchYouTubeDirectWithApi(queryMap[category] || queryMap.uzbek, {
+      const direct = await searchYouTubeDirectWithApi(queryMap[category] || queryMap.all, {
         token,
         maxResults: 18,
       });
-      if (direct.length > 0) return direct;
+      if (direct.length > 0) {
+        writeYtCache(cacheKey, direct);
+        return direct;
+      }
     } catch {
       // fall through to curated
     }
   }
 
+  if (category === 'all' || category === 'music') {
+    return CURATED_YOUTUBE_TRACKS;
+  }
   const filtered = CURATED_YOUTUBE_TRACKS.filter((t) => t.category === category);
   return filtered.length > 0 ? filtered : CURATED_YOUTUBE_TRACKS;
 }
@@ -669,8 +720,17 @@ export async function searchYouTubeTracks(
   }
 
   if (!trimmed) {
-    const trending = await fetchLiveYouTubeTrending('uzbek');
+    const trending = await fetchLiveYouTubeTrending('all');
     return { tracks: trending, mode: 'live' };
+  }
+
+  const cacheKey = `search:${trimmed.toLowerCase()}`;
+  const cached = readYtCache<{
+    tracks: UnifiedTrack[];
+    mode: 'account' | 'api' | 'live' | 'direct' | 'curated';
+  }>(cacheKey);
+  if (cached && cached.tracks.length > 0) {
+    return cached;
   }
 
   // 1. If user is signed into their YouTube account, search YouTube Data API v3 directly (instant & CORS-native!)
@@ -679,7 +739,9 @@ export async function searchYouTubeTracks(
     try {
       const accountTracks = await searchYouTubeDirectWithApi(trimmed, { token, maxResults: 24 });
       if (accountTracks.length > 0) {
-        return { tracks: accountTracks, mode: 'account' };
+        const result = { tracks: accountTracks, mode: 'account' as const };
+        writeYtCache(cacheKey, result);
+        return result;
       }
     } catch {
       // Fall through seamlessly
@@ -696,7 +758,11 @@ export async function searchYouTubeTracks(
         apiKey: effectiveClientApiKey,
         maxResults: 22,
       });
-      if (apiTracks.length > 0) return { tracks: apiTracks, mode: 'api' };
+      if (apiTracks.length > 0) {
+        const result = { tracks: apiTracks, mode: 'api' as const };
+        writeYtCache(cacheKey, result);
+        return result;
+      }
     } catch {
       // Fall through seamlessly to backend search
     }
@@ -716,7 +782,9 @@ export async function searchYouTubeTracks(
         mode?: 'account' | 'api' | 'live';
       };
       if (data.tracks && data.tracks.length > 0) {
-        return { tracks: data.tracks, mode: data.mode || 'live' };
+        const result = { tracks: data.tracks, mode: data.mode || ('live' as const) };
+        writeYtCache(cacheKey, result);
+        return result;
       }
     }
   } catch {

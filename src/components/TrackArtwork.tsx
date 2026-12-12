@@ -1,56 +1,43 @@
-import React, { useState } from 'react';
-import { Disc3, Music2, Tv } from 'lucide-react';
-import { MediaSource } from '../types/media';
+import React, { useEffect, useState } from 'react';
+import { Music2 } from 'lucide-react';
 
 interface TrackArtworkProps {
   src?: string;
   alt: string;
-  source?: MediaSource;
   className?: string;
   iconSize?: number;
 }
 
-export const TrackArtwork: React.FC<TrackArtworkProps> = ({
-  src,
-  alt,
-  source = 'online',
-  className = 'w-12 h-12 rounded-lg',
-  iconSize = 20,
-}) => {
-  const [hasError, setHasError] = useState(false);
+export const TrackArtwork: React.FC<TrackArtworkProps> = React.memo(
+  ({ src, alt, className = 'w-12 h-12 rounded-xl', iconSize = 18 }) => {
+    const [failed, setFailed] = useState(false);
 
-  if (!src || hasError) {
-    const gradientClass =
-      source === 'youtube'
-        ? 'from-zinc-800 via-neutral-900 to-zinc-950'
-        : source === 'local'
-        ? 'from-emerald-950/90 via-neutral-900 to-zinc-950'
-        : 'from-neutral-800 via-neutral-900 to-black';
+    useEffect(() => {
+      setFailed(false);
+    }, [src]);
+
+    if (!src || failed) {
+      return (
+        <div
+          className={`flex items-center justify-center bg-gradient-to-br from-[#232329] to-[#131317] border border-white/[0.08] text-neutral-400 shrink-0 ${className}`}
+          aria-label={alt}
+        >
+          <Music2 size={iconSize} />
+        </div>
+      );
+    }
 
     return (
-      <div
-        className={`relative flex items-center justify-center overflow-hidden bg-gradient-to-br ${gradientClass} text-neutral-400 shrink-0 ${className}`}
-        aria-label={alt}
-      >
-        {source === 'youtube' ? (
-          <Tv size={iconSize} className="text-neutral-300" />
-        ) : source === 'local' ? (
-          <Disc3 size={iconSize} className="text-[#1DB954]" />
-        ) : (
-          <Music2 size={iconSize} className="text-neutral-300" />
-        )}
-      </div>
+      <img
+        src={src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        onError={() => setFailed(true)}
+        className={`object-cover bg-[#18181C] shrink-0 ${className}`}
+      />
     );
   }
+);
 
-  return (
-    <img
-      src={src}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      loading="lazy"
-      onError={() => setHasError(true)}
-      className={`object-cover bg-neutral-900 shrink-0 ${className}`}
-    />
-  );
-};
+TrackArtwork.displayName = 'TrackArtwork';

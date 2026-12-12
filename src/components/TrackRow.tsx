@@ -1,17 +1,22 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Download,
   Heart,
+  Info,
   ListEnd,
   ListPlus,
+  ListStart,
   Loader2,
+  MoreHorizontal,
   Pause,
   Play,
   Trash2,
+  Video,
+  X,
 } from 'lucide-react';
 import { UnifiedTrack } from '../types/media';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
-import { formatFileSize, formatTime, getCatalogLabel } from '../utils/format';
+import { formatTime, getSourceLabel } from '../utils/format';
 import { TrackArtwork } from './TrackArtwork';
 
 interface TrackRowProps {
@@ -20,197 +25,341 @@ interface TrackRowProps {
   contextList?: UnifiedTrack[];
   onRemove?: () => void;
   removeLabel?: string;
-  showDownload?: boolean;
+  showDate?: boolean;
 }
 
-export const TrackRow: React.FC<TrackRowProps> = ({
-  track,
-  index,
-  contextList,
-  onRemove,
-  removeLabel = "O‘chirish",
-  showDownload = true,
-}) => {
-  const {
-    currentTrack,
-    isPlaying,
-    isBuffering,
-    playTrack,
-    togglePlay,
-    addToQueue,
-    isTrackLiked,
-    toggleLikeTrack,
-    setPlaylistModalTrack,
-    downloadTrack,
-    downloadingIds,
-  } = useUnifiedPlayer();
+export const TrackRow: React.FC<TrackRowProps> = React.memo(
+  ({ track, index, contextList, onRemove, removeLabel = 'O‘chirish', showDate = false }) => {
+    const {
+      currentTrack,
+      isPlaying,
+      playTrack,
+      openVideoPlayer,
+      togglePlay,
+      isTrackLiked,
+      toggleLikeTrack,
+      addToQueue,
+      playNext,
+      setPlaylistModalTrack,
+      downloadTrack,
+      downloadingIds,
+    } = useUnifiedPlayer();
 
-  const isActive = currentTrack?.id === track.id;
-  const liked = isTrackLiked(track.id);
-  const isDownloading = Boolean(downloadingIds[track.id]);
-  const canDownload = showDownload;
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [infoOpen, setInfoOpen] = useState(false);
+    const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const handlePrimaryClick = () => {
-    if (isActive) {
-      togglePlay();
-    } else {
-      playTrack(track, contextList);
-    }
-  };
+    const isCurrent = currentTrack?.id === track.id;
+    const liked = isTrackLiked(track.id);
+    const isDownloading = Boolean(downloadingIds[track.id]);
 
-  return (
-    <div
-      className={`group flex items-center gap-2 sm:gap-3 px-2 sm:px-3.5 py-2.5 rounded-xl transition-colors min-w-0 ${
-        isActive ? 'bg-white/[0.08]' : 'hover:bg-white/[0.05]'
-      }`}
-    >
-      {/* Optional Track Index (Desktop) */}
-      {index !== undefined && (
-        <div className="hidden sm:flex w-6 justify-center shrink-0">
-          <span
-            className={`text-xs font-mono tabular-nums ${
-              isActive ? 'text-[#1DB954] font-semibold' : 'text-neutral-500 group-hover:hidden'
-            }`}
-          >
-            {index + 1}
-          </span>
-          {!isActive && (
-            <button
-              onClick={handlePrimaryClick}
-              className="hidden group-hover:flex text-white cursor-pointer"
-              aria-label={`${track.title} ijro etish`}
-            >
-              <Play size={14} fill="currentColor" />
-            </button>
+    useEffect(() => {
+      if (!menuOpen) return;
+      const handleClickOutside = (e: MouseEvent) => {
+        if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+          setMenuOpen(false);
+        }
+      };
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, [menuOpen]);
+
+    const handleRowClick = () => {
+      if (isCurrent) {
+        togglePlay();
+      } else {
+        playTrack(track, contextList);
+      }
+    };
+
+    const dateLabel = showDate && track.addedAt
+      ? new Date(track.addedAt).toLocaleDateString('uz-UZ', { day: '2-digit', month: 'short' })
+      : null;
+
+    return (
+      <>
+        <div
+          onClick={handleRowClick}
+          className={`group flex items-center gap-3 px-2.5 sm:px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none ${
+            isCurrent
+              ? 'bg-[#FF9F0A]/[0.11] border border-[#FF9F0A]/25'
+              : 'hover:bg-white/[0.05] border border-transparent'
+          }`}
+        >
+          {/* Optional track index (desktop) */}
+          {typeof index === 'number' && (
+            <div className="hidden sm:flex w-6 items-center justify-center text-xs font-mono tabular-nums text-neutral-500 shrink-0">
+              {isCurrent && isPlaying ? (
+                <div className="flex items-end gap-[2px] h-3.5" aria-label="Ijro etilmoqda">
+                  <span className="w-[2.5px] rounded-full bg-[#FF9F0A] eq-bar-1" />
+                  <span className="w-[2.5px] rounded-full bg-[#FF9F0A] eq-bar-2" />
+                  <span className="w-[2.5px] rounded-full bg-[#FF9F0A] eq-bar-3" />
+                </div>
+              ) : (
+                <>
+                  <span className="group-hover:hidden">{index + 1}</span>
+                  <Play size={12} fill="currentColor" className="hidden group-hover:block text-white" />
+                </>
+              )}
+            </div>
           )}
-        </div>
-      )}
 
-      {/* Playable Artwork + Info */}
-      <button
-        onClick={handlePrimaryClick}
-        className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left cursor-pointer"
-      >
-        <div className="relative shrink-0">
-          <TrackArtwork
-            src={track.artwork}
-            alt={track.title}
-            source={track.source}
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg"
-            iconSize={18}
-          />
-          <span
-            className={`absolute inset-0 rounded-lg bg-black/55 flex items-center justify-center transition-opacity ${
-              isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-            }`}
-          >
-            {isActive && isBuffering ? (
-              <Loader2 size={16} className="animate-spin text-[#1DB954]" />
-            ) : isActive && isPlaying ? (
-              <Pause size={16} fill="currentColor" className="text-[#1DB954]" />
+          {/* Artwork with animated mini equalizer bars overlay when active */}
+          <div className="relative shrink-0">
+            <TrackArtwork
+              src={track.artwork}
+              alt={track.title}
+              className="w-11 h-11 rounded-xl"
+              iconSize={16}
+            />
+            {isCurrent ? (
+              <div className="absolute inset-0 rounded-xl bg-black/55 flex items-center justify-center">
+                {isPlaying ? (
+                  <div className="flex items-end gap-[2.5px] h-4">
+                    <span className="w-[3px] rounded-full bg-[#FF9F0A] eq-bar-1" />
+                    <span className="w-[3px] rounded-full bg-[#FF9F0A] eq-bar-2" />
+                    <span className="w-[3px] rounded-full bg-[#FF9F0A] eq-bar-3" />
+                  </div>
+                ) : (
+                  <Pause size={16} fill="currentColor" className="text-[#FF9F0A]" />
+                )}
+              </div>
             ) : (
-              <Play size={16} fill="currentColor" className="text-white ml-0.5" />
+              <div className="absolute inset-0 rounded-xl bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                <Play size={16} fill="currentColor" className="text-white ml-0.5" />
+              </div>
             )}
-          </span>
-        </div>
+          </div>
 
-        <div className="min-w-0 flex-1">
-          <p
-            className={`text-xs sm:text-sm font-semibold truncate ${
-              isActive ? 'text-[#1DB954]' : 'text-white'
-            }`}
+          {/* Title & Metadata */}
+          <div className="min-w-0 flex-1">
+            <p
+              className={`text-[13.5px] font-semibold truncate ${
+                isCurrent ? 'text-[#FF9F0A]' : 'text-white'
+              }`}
+            >
+              {track.title}
+            </p>
+            <div className="flex items-center gap-1.5 text-[11.5px] text-neutral-400 truncate mt-0.5">
+              <span className="truncate">{track.artist}</span>
+              {dateLabel && (
+                <>
+                  <span className="text-neutral-600">·</span>
+                  <span className="shrink-0">{dateLabel}</span>
+                </>
+              )}
+              {track.source === 'local' && (
+                <span className="shrink-0 text-[10px] font-medium text-[#FF9F0A]/90">
+                  · Mahalliy
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Duration & Quick Actions */}
+          <div
+            className="flex items-center gap-1 sm:gap-1.5 shrink-0"
+            onClick={(e) => e.stopPropagation()}
           >
-            {track.title}
-          </p>
-          <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-neutral-400 truncate mt-0.5">
-            <span className="truncate">{track.artist}</span>
-            <span aria-hidden="true">·</span>
-            <span className="shrink-0 text-neutral-300">{getCatalogLabel(track)}</span>
-            {track.duration > 0 && (
-              <>
-                <span className="md:hidden" aria-hidden="true">·</span>
-                <span className="md:hidden shrink-0 font-mono tabular-nums text-neutral-500">
-                  {formatTime(track.duration)}
-                </span>
-              </>
-            )}
-            {track.fileSize ? (
-              <>
-                <span className="hidden sm:inline" aria-hidden="true">·</span>
-                <span className="hidden sm:inline shrink-0 font-mono tabular-nums text-neutral-500">
-                  {formatFileSize(track.fileSize)}
-                </span>
-              </>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => toggleLikeTrack(track)}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                liked
+                  ? 'text-[#FF9F0A]'
+                  : 'text-neutral-500 hover:text-white opacity-80 sm:opacity-0 sm:group-hover:opacity-100'
+              }`}
+              title={liked ? 'Sevimlilardan olib tashlash' : 'Sevimlilarga qo‘shish'}
+              aria-label="Sevimli"
+            >
+              <Heart size={15} fill={liked ? 'currentColor' : 'none'} />
+            </button>
+
+            <span className="text-[11.5px] font-mono tabular-nums text-neutral-400 w-10 text-right hidden xs:inline sm:inline">
+              {formatTime(track.duration)}
+            </span>
+
+            {/* Context Menu (...) */}
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Trek menyusi"
+                title="Ko‘proq amallar"
+              >
+                <MoreHorizontal size={17} />
+              </button>
+
+              {menuOpen && (
+                <div className="absolute right-0 top-9 w-52 rounded-2xl liquid-glass-strong p-1.5 z-40 animate-spring-in">
+                  {track.youtubeId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openVideoPlayer(track, contextList);
+                        setMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Video size={14} className="text-[#FF2D55]" />
+                      Video ko‘rinishida ochish
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playNext(track);
+                      setMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <ListStart size={14} className="text-[#FF9F0A]" />
+                    Keyingisi qilib ijro etish
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addToQueue(track);
+                      setMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <ListEnd size={14} className="text-neutral-300" />
+                    Navbatga qo‘shish
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlaylistModalTrack(track);
+                      setMenuOpen(false);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <ListPlus size={14} className="text-neutral-300" />
+                    Pleylistga qo‘shish
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadTrack(track);
+                      setMenuOpen(false);
+                    }}
+                    disabled={isDownloading}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isDownloading ? (
+                      <Loader2 size={14} className="animate-spin text-[#FF9F0A]" />
+                    ) : (
+                      <Download size={14} className="text-neutral-300" />
+                    )}
+                    MP3 yuklab olish
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setInfoOpen(true);
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-neutral-100 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Info size={14} className="text-neutral-300" />
+                    Trek ma’lumoti
+                  </button>
+
+                  {onRemove && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onRemove();
+                      }}
+                      className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-red-400 hover:bg-red-500/15 flex items-center gap-2.5 cursor-pointer mt-0.5 border-t border-white/[0.08]"
+                    >
+                      <Trash2 size={14} />
+                      {removeLabel}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </button>
 
-      {/* Duration (Desktop) */}
-      <span className="hidden md:inline-block text-xs font-mono tabular-nums text-neutral-400 w-12 text-right shrink-0">
-        {track.duration > 0 ? formatTime(track.duration) : 'To‘liq'}
-      </span>
-
-      {/* Actions (Compact on small phones so zero overflow occurs) */}
-      <div className="flex items-center gap-0 sm:gap-1 shrink-0">
-        <button
-          onClick={() => toggleLikeTrack(track)}
-          className={`min-h-[40px] min-w-[34px] sm:min-w-[38px] flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
-            liked
-              ? 'text-[#1DB954] hover:bg-white/8'
-              : 'text-neutral-400 hover:text-white hover:bg-white/8'
-          }`}
-          title={liked ? 'Sevimlilardan olish' : 'Sevimlilarga qo‘shish'}
-          aria-label={liked ? 'Sevimlilardan olish' : 'Sevimlilarga qo‘shish'}
-        >
-          <Heart size={15} fill={liked ? 'currentColor' : 'none'} />
-        </button>
-
-        <button
-          onClick={() => addToQueue(track)}
-          className="hidden sm:flex min-h-[40px] min-w-[38px] items-center justify-center rounded-lg text-neutral-400 hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
-          title="Navbatga qo‘shish"
-          aria-label="Navbatga qo‘shish"
-        >
-          <ListEnd size={16} />
-        </button>
-
-        <button
-          onClick={() => setPlaylistModalTrack(track)}
-          className="min-h-[40px] min-w-[34px] sm:min-w-[38px] flex items-center justify-center rounded-lg text-neutral-400 hover:text-white hover:bg-white/8 transition-colors cursor-pointer"
-          title="Pleylistga qo‘shish"
-          aria-label="Pleylistga qo‘shish"
-        >
-          <ListPlus size={15} />
-        </button>
-
-        {canDownload && (
-          <button
-            onClick={() => downloadTrack(track)}
-            disabled={isDownloading}
-            className="min-h-[40px] min-w-[34px] sm:min-w-[38px] flex items-center justify-center rounded-lg text-neutral-400 hover:text-[#1DB954] hover:bg-white/8 transition-colors cursor-pointer disabled:opacity-50"
-            title="Yuklab olish"
-            aria-label="Qurilmaga yuklab olish"
+        {/* Track Info Liquid Glass Modal */}
+        {infoOpen && (
+          <div
+            className="fixed inset-0 z-[75] bg-black/70 flex items-center justify-center p-4"
+            onClick={() => setInfoOpen(false)}
           >
-            {isDownloading ? (
-              <Loader2 size={15} className="animate-spin text-[#1DB954]" />
-            ) : (
-              <Download size={15} />
-            )}
-          </button>
-        )}
+            <div
+              className="w-full max-w-sm rounded-3xl liquid-glass-strong p-5 space-y-4 animate-spring-in"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <TrackArtwork
+                    src={track.artwork}
+                    alt={track.title}
+                    className="w-14 h-14 rounded-2xl shrink-0"
+                    iconSize={22}
+                  />
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-white truncate">{track.title}</h3>
+                    <p className="text-xs text-neutral-400 truncate mt-0.5">{track.artist}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInfoOpen(false)}
+                  className="p-1.5 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                  aria-label="Yopish"
+                >
+                  <X size={16} />
+                </button>
+              </div>
 
-        {onRemove && (
-          <button
-            onClick={onRemove}
-            className="min-h-[40px] min-w-[34px] sm:min-w-[38px] flex items-center justify-center rounded-lg text-neutral-400 hover:text-red-400 hover:bg-white/8 transition-colors cursor-pointer"
-            title={removeLabel}
-            aria-label={removeLabel}
-          >
-            <Trash2 size={15} />
-          </button>
+              <dl className="space-y-2 text-xs">
+                <div className="flex items-center justify-between py-1.5 border-b border-white/[0.06]">
+                  <dt className="text-neutral-400">Albom</dt>
+                  <dd className="text-white font-medium truncate max-w-[190px]">
+                    {track.album || 'Noma’lum'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between py-1.5 border-b border-white/[0.06]">
+                  <dt className="text-neutral-400">Davomiyligi</dt>
+                  <dd className="text-white font-mono">{formatTime(track.duration)}</dd>
+                </div>
+                <div className="flex items-center justify-between py-1.5 border-b border-white/[0.06]">
+                  <dt className="text-neutral-400">Manba</dt>
+                  <dd className="text-[#FF9F0A] font-semibold">{getSourceLabel(track.source)}</dd>
+                </div>
+                {track.genre && (
+                  <div className="flex items-center justify-between py-1.5 border-b border-white/[0.06]">
+                    <dt className="text-neutral-400">Janr</dt>
+                    <dd className="text-white font-medium">{track.genre}</dd>
+                  </div>
+                )}
+              </dl>
+
+              <button
+                type="button"
+                onClick={() => setInfoOpen(false)}
+                className="w-full py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white cursor-pointer"
+              >
+                Yopish
+              </button>
+            </div>
+          </div>
         )}
-      </div>
-    </div>
-  );
-};
+      </>
+    );
+  }
+);
+
+TrackRow.displayName = 'TrackRow';

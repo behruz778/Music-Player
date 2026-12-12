@@ -1,144 +1,112 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  --font-display: "Plus Jakarta Sans", "DM Sans", -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 :root {
-  /* Interconnected proportional layout tokens across all devices (320px -> 2560px) */
-  --space-page: clamp(0.75rem, 2.2vw, 2rem);
-  --space-section: clamp(1.25rem, 2.5vw, 2rem);
-  --space-grid: clamp(0.625rem, 1.25vw, 1rem);
-  --sidebar-w: clamp(228px, 18vw, 268px);
-  --topbar-h: clamp(50px, 6.2vh, 58px);
-  --bottom-nav-h: 58px;
-  --mini-player-h: 62px;
-  --desktop-player-h: clamp(78px, 9.5vh, 88px);
-
-  /* Fluid proportional typography */
-  --text-hero: clamp(1.375rem, 2.8vw + 0.55rem, 2.45rem);
-  --text-h1: clamp(1.35rem, 2vw + 0.5rem, 1.95rem);
-  --text-h2: clamp(1.05rem, 1.15vw + 0.55rem, 1.35rem);
-
-  /* Fluid proportional card track sizes */
-  --card-min: clamp(152px, 15.5vw, 196px);
-  --video-card-min: clamp(255px, 24vw, 330px);
-  --shelf-card-w: clamp(148px, 42vw, 180px);
-
-  /* Synchronized safe bottom padding linked directly to nav + mini-player heights */
-  --main-pb-mobile-idle: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 1.25rem);
-  --main-pb-mobile-active: calc(
-    var(--bottom-nav-h) + var(--mini-player-h) + env(safe-area-inset-bottom, 0px) + 1.75rem
-  );
-  --main-pb-desktop: calc(var(--desktop-player-h) + 1.75rem);
+  color-scheme: dark;
+  --bg-oled: #0A0A0C;
+  --bg-surface: #121215;
+  --bg-elevated: #1A1A1F;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --accent-music: #FF9F0A;
+  --accent-youtube: #FF2D55;
+  --accent-yt-red: #FF0033;
+  --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --glass-bg: rgba(28, 28, 32, 0.58);
+  --glass-bg-strong: rgba(20, 20, 24, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.16);
+  --glass-specular: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
-@layer base {
-  html,
-  body {
-    font-family: var(--font-sans);
-    background-color: #0A0A0A;
-    color: #F5F5F5;
-    color-scheme: dark;
-    overflow-x: hidden;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  h1,
-  h2,
-  h3,
-  .font-display {
-    font-family: var(--font-display);
-    text-wrap: balance;
-  }
-
-  /* Custom subtle dark scrollbar */
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.14);
-    border-radius: 9999px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.28);
-  }
+html,
+body {
+  background-color: var(--bg-oled);
+  color: #F5F5F7;
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
-.scrollbar-none {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+/* ==========================================================================
+   Apple-style Liquid Glass Surfaces (STRICTLY for floating bars, pills,
+   docks, modals, and PiP controls — NEVER on scrolling list items)
+   ========================================================================== */
+.liquid-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    var(--glass-specular),
+    0 12px 36px rgba(0, 0, 0, 0.52);
 }
-.scrollbar-none::-webkit-scrollbar {
+
+.liquid-glass-strong {
+  background: var(--glass-bg-strong);
+  backdrop-filter: blur(32px) saturate(200%);
+  -webkit-backdrop-filter: blur(32px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 18px 48px rgba(0, 0, 0, 0.65);
+}
+
+.liquid-glass-pill {
+  background: rgba(28, 28, 32, 0.62);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 10px 34px rgba(0, 0, 0, 0.58),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.liquid-glass-chip {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: background-color 180ms var(--spring-ease), border-color 180ms var(--spring-ease), transform 140ms var(--spring-ease);
+}
+
+.liquid-glass-chip:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Custom thin dark scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.no-scrollbar::-webkit-scrollbar {
   display: none;
 }
 
-/* Fluid proportional auto-fit card grids */
-.sado-card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
-  gap: var(--space-grid);
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-.sado-video-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--video-card-min)), 1fr));
-  gap: var(--space-grid);
-}
-
-/* Mobile horizontal snap shelf -> proportional auto-fit grid on tablet/desktop */
-.sado-shelf-cards,
-.sado-shelf-videos {
-  display: flex;
-  gap: var(--space-grid);
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  margin-left: calc(var(--space-page) * -1);
-  margin-right: calc(var(--space-page) * -1);
-  padding-left: var(--space-page);
-  padding-right: var(--space-page);
-  padding-bottom: 0.25rem;
-}
-
-@media (min-width: 640px) {
-  .sado-shelf-cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min)), 1fr));
-    overflow: visible;
-    scroll-snap-type: none;
-    margin-left: 0;
-    margin-right: 0;
-    padding-left: 0;
-    padding-right: 0;
-    padding-bottom: 0;
-  }
-
-  .sado-shelf-videos {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--video-card-min)), 1fr));
-    overflow: visible;
-    scroll-snap-type: none;
-    margin-left: 0;
-    margin-right: 0;
-    padding-left: 0;
-    padding-right: 0;
-    padding-bottom: 0;
-  }
-}
-
-.sado-quick-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(150px, 26vw, 240px)), 1fr));
-  gap: clamp(0.5rem, 1vw, 0.75rem);
-}
-
-/* Custom range input styling for player seekbar & volume */
+/* Range inputs (Seek / Volume / EQ horizontal) */
 input[type="range"].sado-range {
   -webkit-appearance: none;
   appearance: none;
@@ -147,67 +115,183 @@ input[type="range"].sado-range {
 }
 
 input[type="range"].sado-range::-webkit-slider-runnable-track {
-  height: 4px;
+  height: 5px;
   border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
 }
 
 input[type="range"].sado-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  height: 14px;
   width: 14px;
+  height: 14px;
   border-radius: 9999px;
   background: #ffffff;
-  margin-top: -5px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
-  transition: transform 0.15s ease;
+  margin-top: -4.5px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  transition: transform 0.15s var(--spring-ease);
 }
 
 input[type="range"].sado-range:hover::-webkit-slider-thumb,
-input[type="range"].sado-range:focus-visible::-webkit-slider-thumb {
-  transform: scale(1.2);
+input[type="range"].sado-range:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+input[type="range"].sado-range::-moz-range-track {
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
 }
 
 input[type="range"].sado-range::-moz-range-thumb {
-  height: 14px;
   width: 14px;
+  height: 14px;
   border: none;
   border-radius: 9999px;
   background: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
 }
 
-/* Safe area padding for mobile PWAs */
+/* Animated mini equalizer bars for the currently playing track */
+@keyframes eqBarBounce1 {
+  0%, 100% { height: 28%; }
+  50% { height: 95%; }
+}
+
+@keyframes eqBarBounce2 {
+  0%, 100% { height: 85%; }
+  45% { height: 24%; }
+  75% { height: 100%; }
+}
+
+@keyframes eqBarBounce3 {
+  0%, 100% { height: 42%; }
+  35% { height: 96%; }
+  70% { height: 22%; }
+}
+
+.eq-bar-1 {
+  animation: eqBarBounce1 0.85s ease-in-out infinite;
+}
+
+.eq-bar-2 {
+  animation: eqBarBounce2 0.72s ease-in-out infinite;
+}
+
+.eq-bar-3 {
+  animation: eqBarBounce3 0.94s ease-in-out infinite;
+}
+
+/* Smooth fade mask for horizontally scrolling / long mini-player track title */
+.title-fade-mask {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+}
+
+@keyframes sadoMarquee {
+  0%, 16% {
+    transform: translateX(0%);
+  }
+  78%, 92% {
+    transform: translateX(-34%);
+  }
+  100% {
+    transform: translateX(0%);
+  }
+}
+
+.animate-sado-marquee {
+  display: inline-block;
+  will-change: transform;
+  animation: sadoMarquee 11s ease-in-out infinite;
+}
+
+/* Shimmer loading skeleton */
+@keyframes shimmerSlide {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.sado-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.09) 50%,
+    rgba(255, 255, 255, 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmerSlide 1.5s ease-in-out infinite;
+}
+
+@keyframes springPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-spring-in {
+  animation: springPopIn 0.28s var(--spring-ease) both;
+}
+
+@keyframes sheetSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 0.34s var(--spring-ease) both;
+}
+
+.animate-backdrop-fade {
+  animation: backdropFadeIn 0.22s ease-out both;
+}
+
+/* Safe area helpers */
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Interconnected viewport scroll clearance */
-.sado-main-viewport {
-  padding-left: var(--space-page);
-  padding-right: var(--space-page);
-  padding-top: clamp(0.875rem, 1.8vw, 1.5rem);
-  padding-bottom: var(--main-pb-mobile-idle);
+.bottom-dock-offset {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
 }
 
-.sado-main-viewport.has-player {
-  padding-bottom: var(--main-pb-mobile-active);
+.mini-player-offset {
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+}
+
+.pip-player-offset {
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 1024px) {
-  .sado-main-viewport,
-  .sado-main-viewport.has-player {
-    padding-bottom: var(--main-pb-desktop);
+  .mini-player-offset {
+    bottom: 16px;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .pip-player-offset {
+    bottom: 20px;
   }
 }

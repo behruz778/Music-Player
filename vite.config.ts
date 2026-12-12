@@ -18,9 +18,10 @@ export default defineConfig(() => {
           name: 'Sado — Yagona Musiqa Platformasi',
           short_name: 'Sado',
           description: "Mahalliy audio, onlayn musiqa qidiruvi va YouTube tinglashni birlashtirgan yagona o'zbek tilidagi musiqa ilovasi.",
-          theme_color: '#121212',
-          background_color: '#121212',
+          theme_color: '#0A0A0C',
+          background_color: '#0A0A0C',
           display: 'standalone',
+          orientation: 'portrait',
           start_url: '/',
           scope: '/',
           icons: [
@@ -47,6 +48,20 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/i\.ytimg\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'yt-thumbnails-cache',
+                expiration: {
+                  maxEntries: 120,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

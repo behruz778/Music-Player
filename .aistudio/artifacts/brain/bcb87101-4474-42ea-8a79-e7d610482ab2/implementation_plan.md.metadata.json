@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan for upgrading Sado with a closed-by-default Liquid Glass Equalizer overlay featuring 10 Web Audio API presets and spatial Hall reverb, plus uninterrupted background/lock-screen playback and Keep Screen Awake support.",
+  "updatedAt":  "2026-12-12T10:39:48.173050807Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

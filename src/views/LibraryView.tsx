@@ -1,35 +1,43 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Clock,
   Disc3,
   Heart,
+  History,
   ListMusic,
+  Loader2,
+  MoreHorizontal,
+  Music2,
   Play,
   Plus,
+  Search,
   Shuffle,
+  Sliders,
+  Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useUnifiedPlayer } from '../context/UnifiedPlayerContext';
-import { LibrarySubTab } from '../types/media';
-import { formatFileSize } from '../utils/format';
+import { LibrarySubTab, UnifiedTrack } from '../types/media';
+import { fetchUnifiedHomeCharts, searchAllMusicDatabases } from '../services/onlineMusicApi';
+import { MAIN_YOUTUBE_TRACKS } from '../services/youtubeApi';
 import { TrackArtwork } from '../components/TrackArtwork';
 import { TrackRow } from '../components/TrackRow';
 
 interface LibraryViewProps {
-  activeSubTab: LibrarySubTab;
-  onChangeSubTab: (sub: LibrarySubTab) => void;
   onOpenPlaylist: (playlistId: string) => void;
 }
 
-export const LibraryView: React.FC<LibraryViewProps> = ({
-  activeSubTab,
-  onChangeSubTab,
-  onOpenPlaylist,
-}) => {
+const SUB_TABS: { id: LibrarySubTab; label: string }[] = [
+  { id: 'songs', label: 'Qo‘shiqlar' },
+  { id: 'playlists', label: 'Pleylistlar' },
+  { id: 'recent', label: 'Yaqinda' },
+  { id: 'albums', label: 'Albomlar' },
+];
+
+export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenPlaylist }) => {
   const {
     localTracks,
-    isLoadingLocal,
     uploadLocalFiles,
     removeLocalTrack,
     likedTracks,
@@ -37,418 +45,637 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
     clearHistory,
     playlists,
     createPlaylist,
-    deletePlaylist,
     playQueue,
+    showToast,
+    eqSettings,
+    setIsEqOpen,
   } = useUnifiedPlayer();
 
+  const [subTab, setSubTab] = useState<LibrarySubTab>('songs');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [onlineMatches, setOnlineMatches] = useState<UnifiedTrack[]>([]);
+  const [isSearchingOnline, setIsSearchingOnline] = useState(false);
+
+  // Catalog discovery songs merged cleanly so the Library feels alive on first load
+  const [catalogSongs, setCatalogSongs] = useState<UnifiedTrack[]>(MAIN_YOUTUBE_TRACKS);
+
+  // Header + menu & options menu
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const [creatingPlaylist, setCreatingPlaylist] = useState(false);
+  const [newPlName, setNewPlName] = useState('');
+  const [selectedAlbumName, setSelectedAlbumName] = useState<string | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [showCreatePlaylist, setShowCreatePlaylist] = useState(false);
-  const [playlistName, setPlaylistName] = useState('');
-  const [playlistDesc, setPlaylistDesc] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const totalLocalBytes = localTracks.reduce((sum, t) => sum + (t.fileSize || 0), 0);
+  // Load real online charts once for rich music discovery inside Library
+  useEffect(() => {
+    let active = true;
+    fetchUnifiedHomeCharts()
+      .then((charts) => {
+        if (!active) return;
+        const merged = [
+          ...charts.spotifyStyleCharts,
+          ...charts.audiusFullTracks,
+          ...MAIN_YOUTUBE_TRACKS,
+        ];
+        const uniqueMap = new Map<string, UnifiedTrack>();
+        for (const t of merged) {
+          if (!uniqueMap.has(t.id)) uniqueMap.set(t.id, t);
+        }
+        if (uniqueMap.size > 0) {
+          setCatalogSongs(Array.from(uniqueMap.values()));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const handleFilesSelected = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    await uploadLocalFiles(files);
-  };
-
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files?.length) {
-      await uploadLocalFiles(e.dataTransfer.files);
+  // Debounced live online music search when user searches inside Library
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setOnlineMatches([]);
+      setIsSearchingOnline(false);
+      return;
     }
+    let cancelled = false;
+    setIsSearchingOnline(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await searchAllMusicDatabases(trimmed);
+        if (!cancelled) {
+          setOnlineMatches([...res.spotifyCatalog, ...res.audius, ...res.youtube].slice(0, 18));
+        }
+      } catch {
+        if (!cancelled) setOnlineMatches([]);
+      } finally {
+        if (!cancelled) setIsSearchingOnline(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  // Combined songs library (Local first, then Liked, then Online Catalog deduplicated)
+  const allSongs = useMemo(() => {
+    const map = new Map<string, UnifiedTrack>();
+    for (const t of localTracks) map.set(t.id, t);
+    for (const t of likedTracks) if (!map.has(t.id)) map.set(t.id, t);
+    for (const t of catalogSongs) if (!map.has(t.id)) map.set(t.id, t);
+    return Array.from(map.values());
+  }, [catalogSongs, likedTracks, localTracks]);
+
+  const filteredSongs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return allSongs;
+    return allSongs.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.artist.toLowerCase().includes(q) ||
+        (t.album || '').toLowerCase().includes(q)
+    );
+  }, [allSongs, searchQuery]);
+
+  // Group tracks into Albums
+  const albums = useMemo(() => {
+    const groups = new Map<string, { name: string; artist: string; artwork?: string; tracks: UnifiedTrack[] }>();
+    for (const track of allSongs) {
+      const albumName = (track.album || 'Yakka treklar').trim();
+      const existing = groups.get(albumName);
+      if (existing) {
+        existing.tracks.push(track);
+        if (!existing.artwork && track.artwork) existing.artwork = track.artwork;
+      } else {
+        groups.set(albumName, {
+          name: albumName,
+          artist: track.artist,
+          artwork: track.artwork,
+          tracks: [track],
+        });
+      }
+    }
+    return Array.from(groups.values());
+  }, [allSongs]);
+
+  const activePlayableList = useMemo(() => {
+    if (subTab === 'recent') return history;
+    if (subTab === 'albums' && selectedAlbumName) {
+      return albums.find((a) => a.name === selectedAlbumName)?.tracks || [];
+    }
+    return filteredSongs;
+  }, [albums, filteredSongs, history, selectedAlbumName, subTab]);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      await uploadLocalFiles(files);
+      setSubTab('songs');
+    }
+    e.target.value = '';
   };
 
   const handleCreatePlaylist = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!playlistName.trim()) return;
-    const created = createPlaylist(playlistName.trim(), playlistDesc.trim());
-    setPlaylistName('');
-    setPlaylistDesc('');
-    setShowCreatePlaylist(false);
-    onOpenPlaylist(created.id);
+    if (!newPlName.trim()) return;
+    const pl = createPlaylist(newPlName.trim());
+    setNewPlName('');
+    setCreatingPlaylist(false);
+    onOpenPlaylist(pl.id);
   };
 
   return (
-    <div className="space-y-6 pb-8">
+    <div className="space-y-5 pb-8">
       <input
         ref={fileInputRef}
         type="file"
         accept="audio/*,.mp3,.wav,.m4a,.ogg"
         multiple
-        onChange={(e) => {
-          handleFilesSelected(e.target.files);
-          e.target.value = '';
-        }}
+        onChange={handleFileUpload}
         className="hidden"
       />
 
-      {/* Library Header */}
-      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      {/* Top Header with + (Add Local Files / Create Playlist) & Options Menu */}
+      <header className="flex items-center justify-between gap-3">
         <div>
-          <h1
-            className="font-extrabold font-display text-white"
-            style={{ fontSize: 'var(--text-h1)' }}
-          >
-            Kutubxona
+          <h1 className="text-2xl sm:text-3xl font-extrabold font-display text-white tracking-tight">
+            Musiqa kutubxonasi
           </h1>
-          <p className="text-xs sm:text-sm text-neutral-400 mt-1">
-            Pleylistlar, sevimli qo‘shiqlar, mahalliy fayllar va tinglash tarixi
+          <p className="text-xs text-neutral-400 mt-0.5">
+            {localTracks.length} mahalliy · {likedTracks.length} sevimli · {playlists.length} pleylist
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 relative">
+          {/* Dedicated On-Demand Equalizer Trigger Button */}
           <button
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1DB954] text-black text-xs font-semibold hover:bg-[#1ED760] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Upload size={15} />
-            Audio yuklash
-          </button>
-          <button
+            type="button"
             onClick={() => {
-              onChangeSubTab('playlists');
-              setShowCreatePlaylist(true);
+              setPlusMenuOpen(false);
+              setOptionsMenuOpen(false);
+              setIsEqOpen(true);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1A1A1A] border border-white/10 text-white text-xs font-semibold hover:bg-[#242424] transition-colors cursor-pointer whitespace-nowrap"
+            className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+              eqSettings.enabled && (eqSettings.preset !== 'flat' || (eqSettings.reverb ?? 0) > 0)
+                ? 'bg-[#FF9F0A]/15 border-[#FF9F0A]/40 text-[#FF9F0A]'
+                : 'bg-[#16161B] hover:bg-[#1E1E24] border-white/[0.1] text-neutral-200 hover:text-white'
+            }`}
+            aria-label="Ekvalayzerni ochish"
+            title="Ekvalayzer"
           >
-            <Plus size={15} />
-            Yangi pleylist
+            <Sliders size={17} />
           </button>
-        </div>
-      </section>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        {(
-          [
-            { id: 'playlists', label: `Pleylistlar (${playlists.length})`, icon: ListMusic },
-            { id: 'liked', label: `Sevimlilar (${likedTracks.length})`, icon: Heart },
-            { id: 'local', label: `Yuklanganlar (${localTracks.length})`, icon: Disc3 },
-            { id: 'history', label: `Tarix (${history.length})`, icon: Clock },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeSubTab === tab.id;
+          {/* + Button */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setPlusMenuOpen((p) => !p);
+                setOptionsMenuOpen(false);
+              }}
+              className="w-10 h-10 rounded-full bg-[#FF9F0A] hover:bg-[#FFB340] text-black flex items-center justify-center shadow-lg shadow-[#FF9F0A]/30 active:scale-95 transition-all cursor-pointer"
+              aria-label="Qo‘shish"
+              title="Audio qo‘shish yoki pleylist yaratish"
+            >
+              <Plus size={20} strokeWidth={2.5} />
+            </button>
+
+            {plusMenuOpen && (
+              <div className="absolute right-0 top-12 w-56 rounded-2xl liquid-glass-strong p-1.5 z-40 animate-spring-in">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Upload size={15} className="text-[#FF9F0A]" />
+                  <span>Mahalliy audio (MP3/WAV)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    setCreatingPlaylist(true);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <ListMusic size={15} className="text-[#FF9F0A]" />
+                  <span>Yangi pleylist yaratish</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Options (...) Menu */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setOptionsMenuOpen((p) => !p);
+                setPlusMenuOpen(false);
+              }}
+              className="w-10 h-10 rounded-full bg-[#16161B] hover:bg-[#1E1E24] border border-white/[0.1] flex items-center justify-center text-neutral-200 hover:text-white transition-colors cursor-pointer"
+              aria-label="Parametrlar"
+            >
+              <MoreHorizontal size={18} />
+            </button>
+
+            {optionsMenuOpen && (
+              <div className="absolute right-0 top-12 w-52 rounded-2xl liquid-glass-strong p-1.5 z-40 animate-spring-in">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsMenuOpen(false);
+                    setIsEqOpen(true);
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Sliders size={14} className="text-[#FF9F0A]" />
+                  <span>Ekvalayzerni ochish</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsMenuOpen(false);
+                    clearHistory();
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl text-left text-xs font-semibold text-red-300 hover:bg-red-500/15 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Trash2 size={14} />
+                  <span>Tinglash tarixini tozalash</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Inline Create Playlist Card */}
+      {creatingPlaylist && (
+        <form
+          onSubmit={handleCreatePlaylist}
+          className="rounded-2xl liquid-glass p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 animate-spring-in"
+        >
+          <input
+            type="text"
+            value={newPlName}
+            onChange={(e) => setNewPlName(e.target.value)}
+            placeholder="Pleylist nomi (masalan: Mashina uchun xitlar)..."
+            autoFocus
+            className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#0A0A0C] border border-white/[0.12] text-xs text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#FF9F0A]"
+          />
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2.5 rounded-xl bg-[#FF9F0A] text-black text-xs font-bold cursor-pointer"
+            >
+              Yaratish
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreatingPlaylist(false)}
+              className="px-3 py-2.5 rounded-xl bg-white/[0.08] text-neutral-300 text-xs font-medium cursor-pointer"
+            >
+              Bekor
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Horizontal Pill Tabs (Songs, Playlists, Recently Played, Albums) */}
+      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        {SUB_TABS.map((tab) => {
+          const active = subTab === tab.id;
           return (
             <button
               key={tab.id}
-              onClick={() => onChangeSubTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              type="button"
+              onClick={() => {
+                setSubTab(tab.id);
+                setSelectedAlbumName(null);
+              }}
+              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                 active
-                  ? 'bg-white text-black'
-                  : 'bg-[#181818] text-neutral-300 hover:bg-[#242424] hover:text-white'
+                  ? 'bg-[#FF9F0A] text-black shadow-md shadow-[#FF9F0A]/25'
+                  : 'bg-[#16161B] text-neutral-300 border border-white/[0.08] hover:bg-[#1E1E24] hover:text-white'
               }`}
             >
-              <Icon size={14} />
               {tab.label}
             </button>
           );
         })}
       </div>
 
-      {/* TAB 1: PLAYLISTS */}
-      {activeSubTab === 'playlists' && (
-        <section className="space-y-5">
-          {showCreatePlaylist && (
-            <form
-              onSubmit={handleCreatePlaylist}
-              className="rounded-2xl bg-[#181818] border border-white/10 p-5 space-y-3.5 max-w-lg"
+      {/* Three Sleek Quick-Action Buttons Below Tabs: Search, Play All, Shuffle All */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSearchOpen((prev) => !prev);
+            window.setTimeout(() => searchInputRef.current?.focus(), 60);
+          }}
+          className={`py-2.5 px-3 rounded-2xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            searchOpen
+              ? 'bg-[#FF9F0A]/20 border-[#FF9F0A]/45 text-[#FF9F0A]'
+              : 'bg-[#121215] border-white/[0.08] text-white hover:bg-[#1A1A1F]'
+          }`}
+        >
+          <Search size={15} className="text-[#FF9F0A]" />
+          <span>Qidirish</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (activePlayableList.length === 0) {
+              showToast('Ijro etish uchun treklar mavjud emas', 'info');
+              return;
+            }
+            playQueue(activePlayableList, 0, false);
+          }}
+          className="py-2.5 px-3 rounded-2xl bg-[#FF9F0A] hover:bg-[#FFB340] text-black text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-[#FF9F0A]/20 active:scale-[0.98] transition-all cursor-pointer"
+        >
+          <Play size={15} fill="currentColor" />
+          <span className="truncate">Barchasi</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (activePlayableList.length === 0) {
+              showToast('Aralashtirish uchun treklar mavjud emas', 'info');
+              return;
+            }
+            playQueue(activePlayableList, 0, true);
+          }}
+          className="py-2.5 px-3 rounded-2xl bg-[#121215] hover:bg-[#1A1A1F] border border-white/[0.08] text-white text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition-all cursor-pointer"
+        >
+          <Shuffle size={15} className="text-[#FF9F0A]" />
+          <span className="truncate">Aralash</span>
+        </button>
+      </div>
+
+      {/* Expandable Live Library + Global Online Music Search */}
+      {searchOpen && (
+        <div className="relative animate-spring-in">
+          <Search
+            size={16}
+            className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400 pointer-events-none"
+          />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Kutubxona va onlayn musiqa qidirish (ijrochi, qo‘shiq)..."
+            className="w-full h-11 pl-10 pr-10 rounded-2xl bg-[#121215] border border-white/[0.12] text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#FF9F0A]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+              aria-label="Tozalash"
             >
-              <h2 className="text-base font-bold font-display text-white">
-                Yangi aralash pleylist yaratish
-              </h2>
-              <p className="text-xs text-neutral-400">
-                Bitta pleylist ichiga telefon MP3 fayllari, onlayn qo‘shiqlar va YouTube treklarini
-                birga joylashtirishingiz mumkin.
-              </p>
-              <input
-                type="text"
-                value={playlistName}
-                onChange={(e) => setPlaylistName(e.target.value)}
-                placeholder="Pleylist nomi"
-                autoFocus
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#121212] border border-white/12 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#1DB954]"
-              />
-              <input
-                type="text"
-                value={playlistDesc}
-                onChange={(e) => setPlaylistDesc(e.target.value)}
-                placeholder="Qisqa tavsif (ixtiyoriy)"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#121212] border border-white/12 text-sm text-white placeholder:text-neutral-500 focus:outline-none focus:border-[#1DB954]"
-              />
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCreatePlaylist(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-medium text-neutral-400 hover:text-white cursor-pointer"
-                >
-                  Bekor qilish
-                </button>
-                <button
-                  type="submit"
-                  disabled={!playlistName.trim()}
-                  className="px-5 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-semibold hover:bg-[#1ED760] disabled:opacity-40 transition-colors cursor-pointer"
-                >
-                  Yaratish
-                </button>
-              </div>
-            </form>
+              <X size={16} />
+            </button>
           )}
-
-          {playlists.length === 0 ? (
-            <div className="rounded-2xl bg-[#181818] border border-white/8 p-10 text-center space-y-3">
-              <p className="text-sm font-medium text-neutral-200">Hali pleylistlar yo‘q</p>
-              <button
-                onClick={() => setShowCreatePlaylist(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#1DB954] text-black text-xs font-semibold cursor-pointer"
-              >
-                <Plus size={15} />
-                Birinchi pleylistni yaratish
-              </button>
-            </div>
-          ) : (
-            <div className="sado-card-grid">
-              {playlists.map((pl) => {
-                const sources = Array.from(new Set(pl.tracks.map((t) => t.source)));
-                return (
-                  <div
-                    key={pl.id}
-                    onClick={() => onOpenPlaylist(pl.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && onOpenPlaylist(pl.id)}
-                    className="group rounded-2xl bg-[#181818] hover:bg-[#222222] transition-colors p-4 flex flex-col justify-between gap-3 cursor-pointer"
-                  >
-                    <div>
-                      <div className="relative aspect-square rounded-xl overflow-hidden mb-3 bg-[#121212]">
-                        <TrackArtwork
-                          src={pl.coverArt || pl.tracks[0]?.artwork}
-                          alt={pl.name}
-                          className="w-full h-full rounded-xl"
-                          iconSize={40}
-                        />
-                        {pl.tracks.length > 0 && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              playQueue(pl.tracks, 0);
-                            }}
-                            className="absolute bottom-3 right-3 w-11 h-11 rounded-full bg-[#1DB954] text-black flex items-center justify-center shadow-xl opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 transition-all cursor-pointer"
-                            aria-label={`${pl.name} ijro etish`}
-                          >
-                            <Play size={18} fill="currentColor" className="ml-0.5" />
-                          </button>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-bold text-white truncate">{pl.name}</h3>
-                      {pl.description && (
-                        <p className="text-xs text-neutral-400 line-clamp-2 mt-1">
-                          {pl.description}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-white/6">
-                      <span className="text-xs text-neutral-400">
-                        {pl.tracks.length} ta trek
-                        {sources.length > 1 ? ' · Aralash' : ''}
-                      </span>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deletePlaylist(pl.id);
-                        }}
-                        className="p-1.5 rounded-lg text-neutral-500 hover:text-red-400 hover:bg-white/8 transition-colors cursor-pointer"
-                        title="Pleylistni o‘chirish"
-                        aria-label="Pleylistni o‘chirish"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        </div>
       )}
 
-      {/* TAB 2: LIKED SONGS */}
-      {activeSubTab === 'liked' && (
-        <section className="space-y-4">
-          {likedTracks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                onClick={() => playQueue(likedTracks, 0)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1DB954] text-black text-xs font-semibold hover:bg-[#1ED760] transition-colors cursor-pointer"
-              >
-                <Play size={15} fill="currentColor" />
-                Barchasini ijro etish
-              </button>
-              <button
-                onClick={() => playQueue(likedTracks, 0, true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-medium hover:bg-white/15 transition-colors cursor-pointer"
-              >
-                <Shuffle size={15} />
-                Aralashtirib ijro
-              </button>
-            </div>
+      {/* ================================================================
+          SUB-TAB 1: SONGS (Local Device Audio + Liked + Online Music)
+         ================================================================ */}
+      {subTab === 'songs' && (
+        <div className="space-y-5">
+          {/* Quick Local Upload Strip */}
+          {localTracks.length === 0 && !searchQuery && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full rounded-2xl bg-[#121215] hover:bg-[#18181E] border border-dashed border-white/[0.16] hover:border-[#FF9F0A]/50 p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 text-left">
+                <div className="w-10 h-10 rounded-xl bg-[#FF9F0A]/15 text-[#FF9F0A] flex items-center justify-center shrink-0">
+                  <Upload size={18} />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-white">Qurilmadan audio fayl qo‘shish</p>
+                  <p className="text-[11px] text-neutral-400 mt-0.5">
+                    MP3, WAV, M4A, OGG — Ekvalayzer va oflayn ijro bilan ishlaydi
+                  </p>
+                </div>
+              </div>
+              <span className="px-3 py-1.5 rounded-full bg-white/[0.08] text-xs font-semibold text-white shrink-0">
+                Tanlash
+              </span>
+            </button>
           )}
 
-          {likedTracks.length === 0 ? (
-            <div className="rounded-2xl bg-[#181818] border border-white/8 p-10 text-center space-y-2">
-              <Heart size={28} className="mx-auto text-neutral-500" />
-              <p className="text-sm font-medium text-neutral-200">Sevimli treklar hozircha yo‘q</p>
-              <p className="text-xs text-neutral-400 max-w-sm mx-auto">
-                Istalgan mahalliy, onlayn yoki YouTube trekida yurakcha belgisini bosing — ular shu
-                yerda jamlanadi.
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-2xl bg-[#161616] border border-white/6 p-2 divide-y divide-white/[0.04]">
-              {likedTracks.map((track, idx) => (
+          {/* Library Tracks List */}
+          <div className="rounded-2xl bg-[#121215] border border-white/[0.08] p-1.5 sm:p-2 divide-y divide-white/[0.04]">
+            {filteredSongs.length === 0 ? (
+              <div className="py-10 text-center text-xs text-neutral-400">
+                Kutubxonada mos trek topilmadi.
+              </div>
+            ) : (
+              filteredSongs.map((track, idx) => (
                 <TrackRow
                   key={track.id}
                   track={track}
                   index={idx}
-                  contextList={likedTracks}
+                  contextList={filteredSongs}
+                  showDate={track.source === 'local'}
+                  onRemove={
+                    track.source === 'local' ? () => removeLocalTrack(track.id) : undefined
+                  }
+                  removeLabel="Qurilmadan o‘chirish"
                 />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TAB 3: LOCAL FILES (IndexedDB) */}
-      {activeSubTab === 'local' && (
-        <section className="space-y-5">
-          {/* Drag & Drop Upload Zone */}
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => e.key === 'Enter' && fileInputRef.current?.click()}
-            className={`rounded-2xl border-2 border-dashed p-7 text-center transition-colors cursor-pointer ${
-              isDragging
-                ? 'border-[#1DB954] bg-[#1DB954]/10'
-                : 'border-white/14 bg-[#161616] hover:border-white/25 hover:bg-[#1A1A1A]'
-            }`}
-          >
-            <div className="w-12 h-12 rounded-2xl bg-[#1DB954]/15 text-[#1DB954] mx-auto flex items-center justify-center mb-3">
-              <Upload size={22} />
-            </div>
-            <p className="text-sm font-semibold text-white">
-              Qurilmangizdan audio fayllarni yuklang
-            </p>
-            <p className="text-xs text-neutral-400 mt-1">
-              MP3, WAV, M4A, OGG formatlari · Sahifa yangilanganda ham IndexedDB da saqlanib qoladi
-            </p>
+              ))
+            )}
           </div>
 
-          {localTracks.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <button
-                  onClick={() => playQueue(localTracks, 0)}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1DB954] text-black text-xs font-semibold hover:bg-[#1ED760] transition-colors cursor-pointer"
-                >
-                  <Play size={15} fill="currentColor" />
-                  Barchasini ijro etish
-                </button>
-                <button
-                  onClick={() => playQueue(localTracks, 0, true)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 text-white text-xs font-medium hover:bg-white/15 transition-colors cursor-pointer"
-                >
-                  <Shuffle size={15} />
-                  Aralashtirish
-                </button>
+          {/* Live Online Search Results when searching */}
+          {searchQuery.trim().length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#FF9F0A]">
+                {isSearchingOnline ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Sparkles size={14} />
+                )}
+                <span>Onlayn musiqa natijalari ({onlineMatches.length})</span>
               </div>
-              <p className="text-xs font-mono tabular-nums text-neutral-400">
-                {localTracks.length} ta fayl · {formatFileSize(totalLocalBytes)}
-              </p>
+              {onlineMatches.length > 0 && (
+                <div className="rounded-2xl bg-[#121215] border border-white/[0.08] p-1.5 sm:p-2 divide-y divide-white/[0.04]">
+                  {onlineMatches.map((track, idx) => (
+                    <TrackRow
+                      key={`online-${track.id}-${idx}`}
+                      track={track}
+                      index={idx}
+                      contextList={onlineMatches}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
-
-          {isLoadingLocal ? (
-            <div className="space-y-2">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-16 rounded-xl bg-[#181818] animate-pulse" />
-              ))}
-            </div>
-          ) : localTracks.length === 0 ? (
-            <p className="text-center text-xs text-neutral-500 py-4">
-              Hali mahalliy fayllar yuklanmagan. Yuqoridagi maydonga audio fayl tashlang yoki tanlang.
-            </p>
-          ) : (
-            <div className="rounded-2xl bg-[#161616] border border-white/6 p-2 divide-y divide-white/[0.04]">
-              {localTracks.map((track, idx) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  index={idx}
-                  contextList={localTracks}
-                  onRemove={() => removeLocalTrack(track.id)}
-                  removeLabel="Qurilma xotirasidan o‘chirish"
-                />
-              ))}
-            </div>
-          )}
-        </section>
+        </div>
       )}
 
-      {/* TAB 4: RECENTLY PLAYED HISTORY */}
-      {activeSubTab === 'history' && (
-        <section className="space-y-4">
-          {history.length > 0 && (
-            <div className="flex items-center justify-between gap-3">
-              <button
-                onClick={() => playQueue(history, 0)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#1DB954] text-black text-xs font-semibold hover:bg-[#1ED760] transition-colors cursor-pointer"
-              >
-                <Play size={15} fill="currentColor" />
-                Tarixni ijro etish
-              </button>
-              <button
-                onClick={clearHistory}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-400 hover:text-red-400 transition-colors cursor-pointer"
-              >
-                <Trash2 size={14} />
-                Tarixni tozalash
-              </button>
+      {/* ================================================================
+          SUB-TAB 2: PLAYLISTS
+         ================================================================ */}
+      {subTab === 'playlists' && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+          {/* Sevimlilar Smart Card */}
+          <button
+            type="button"
+            onClick={() => {
+              if (likedTracks.length > 0) playQueue(likedTracks, 0);
+              else showToast('Sevimli treklar hozircha bo‘sh', 'info');
+            }}
+            className="rounded-2xl bg-gradient-to-br from-[#FF9F0A]/25 to-[#121215] border border-[#FF9F0A]/30 p-3.5 text-left hover:border-[#FF9F0A]/60 transition-all cursor-pointer flex flex-col justify-between aspect-square"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-[#FF9F0A] text-black flex items-center justify-center shadow-lg shadow-[#FF9F0A]/30">
+              <Heart size={20} fill="currentColor" />
             </div>
-          )}
+            <div>
+              <p className="text-sm font-bold text-white">Sevimlilarim</p>
+              <p className="text-[11px] text-neutral-300 mt-0.5">{likedTracks.length} ta trek</p>
+            </div>
+          </button>
 
+          {playlists.map((pl) => (
+            <button
+              key={pl.id}
+              type="button"
+              onClick={() => onOpenPlaylist(pl.id)}
+              className="group rounded-2xl bg-[#121215] border border-white/[0.08] hover:border-white/[0.16] p-3 text-left transition-all cursor-pointer space-y-2.5"
+            >
+              <div className="relative aspect-square rounded-xl overflow-hidden bg-[#1A1A1F]">
+                <TrackArtwork
+                  src={pl.coverArt || pl.tracks[0]?.artwork}
+                  alt={pl.name}
+                  className="w-full h-full rounded-none group-hover:scale-105 transition-transform duration-300"
+                  iconSize={28}
+                />
+                <span className="absolute bottom-2 right-2 w-9 h-9 rounded-full bg-[#FF9F0A] text-black flex items-center justify-center opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all shadow-lg">
+                  <Play size={15} fill="currentColor" className="ml-0.5" />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold text-white truncate">{pl.name}</p>
+                <p className="text-[11px] text-neutral-400 truncate mt-0.5">
+                  {pl.tracks.length} ta trek
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* ================================================================
+          SUB-TAB 3: RECENTLY PLAYED
+         ================================================================ */}
+      {subTab === 'recent' && (
+        <div className="rounded-2xl bg-[#121215] border border-white/[0.08] p-2">
           {history.length === 0 ? (
-            <div className="rounded-2xl bg-[#181818] border border-white/8 p-10 text-center space-y-2">
-              <Clock size={28} className="mx-auto text-neutral-500" />
-              <p className="text-sm font-medium text-neutral-200">Tinglash tarixi bo‘sh</p>
+            <div className="py-12 text-center space-y-2">
+              <History size={24} className="text-neutral-500 mx-auto" />
+              <p className="text-sm font-semibold text-white">Yaqinda tinglanganlar yo‘q</p>
               <p className="text-xs text-neutral-400">
-                Siz tinglagan barcha mahalliy, onlayn va YouTube treklari shu yerda saqlanadi.
+                Tinglagan qo‘shiqlaringiz avtomatik shu yerda saqlanadi.
               </p>
             </div>
           ) : (
-            <div className="rounded-2xl bg-[#161616] border border-white/6 p-2 divide-y divide-white/[0.04]">
+            <div className="divide-y divide-white/[0.04]">
               {history.map((track, idx) => (
                 <TrackRow
-                  key={`${track.id}-${idx}`}
+                  key={`hist-${track.id}-${idx}`}
                   track={track}
                   index={idx}
                   contextList={history}
+                  showDate
                 />
               ))}
             </div>
           )}
-        </section>
+        </div>
+      )}
+
+      {/* ================================================================
+          SUB-TAB 4: ALBUMS
+         ================================================================ */}
+      {subTab === 'albums' && (
+        <>
+          {selectedAlbumName ? (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={() => setSelectedAlbumName(null)}
+                className="text-xs font-semibold text-[#FF9F0A] hover:underline cursor-pointer"
+              >
+                ← Barcha albomlarga qaytish
+              </button>
+              <h2 className="text-lg font-bold text-white">{selectedAlbumName}</h2>
+              <div className="rounded-2xl bg-[#121215] border border-white/[0.08] p-2 divide-y divide-white/[0.04]">
+                {(albums.find((a) => a.name === selectedAlbumName)?.tracks || []).map(
+                  (track, idx, arr) => (
+                    <TrackRow
+                      key={track.id}
+                      track={track}
+                      index={idx}
+                      contextList={arr}
+                    />
+                  )
+                )}
+              </div>
+            </div>
+          ) : albums.length === 0 ? (
+            <div className="py-12 text-center text-xs text-neutral-400">
+              <Music2 size={24} className="mx-auto mb-2 text-neutral-500" />
+              Albomlar topilmadi
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              {albums.map((alb) => (
+                <button
+                  key={alb.name}
+                  type="button"
+                  onClick={() => setSelectedAlbumName(alb.name)}
+                  className="group rounded-2xl bg-[#121215] border border-white/[0.08] hover:border-white/[0.16] p-3 text-left transition-all cursor-pointer space-y-2.5"
+                >
+                  <div className="relative aspect-square rounded-xl overflow-hidden bg-[#1A1A1F]">
+                    <TrackArtwork
+                      src={alb.artwork}
+                      alt={alb.name}
+                      className="w-full h-full rounded-none group-hover:scale-105 transition-transform duration-300"
+                      iconSize={28}
+                    />
+                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/75 text-[10px] font-semibold text-white flex items-center gap-1">
+                      <Disc3 size={11} className="text-[#FF9F0A]" />
+                      {alb.tracks.length}
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-bold text-white truncate">{alb.name}</p>
+                    <p className="text-[11px] text-neutral-400 truncate mt-0.5">{alb.artist}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

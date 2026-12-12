@@ -9,12 +9,26 @@ import React, {
 } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  AppNotification,
   AppSettings,
+  EqPresetId,
+  EqualizerSettings,
+  PipCorner,
   Playlist,
   RepeatMode,
+  SleepTimerMode,
   ToastMessage,
   UnifiedTrack,
+  VideoPlayerMode,
 } from '../types/media';
+import {
+  DEFAULT_EQ_SETTINGS,
+  EQ_PRESETS,
+  equalizerEngine,
+  getEqCompatibleStreamUrl,
+  loadEqualizerSettings,
+  saveEqualizerSettings,
+} from '../services/equalizerEngine';
 import {
   deleteLocalTrack,
   getAllLocalTracks,
@@ -90,12 +104,17 @@ const STORAGE_KEYS = {
   LIKED: 'sado_liked_v1',
   HISTORY: 'sado_history_v1',
   SETTINGS: 'sado_settings_v1',
+  WATCH_PROGRESS: 'sado_watch_progress_v1',
+  WATCH_LATER: 'sado_watch_later_v1',
+  PIP_CORNER: 'sado_pip_corner_v1',
+  NOTIFICATIONS: 'sado_notifications_v1',
 };
 
 const DEFAULT_SETTINGS: AppSettings = {
   youtubeApiKey: '',
   defaultPlaybackRate: 1,
   preferVideoMode: false,
+  keepScreenAwake: false,
 };
 
 function createStarterPlaylists(): Playlist[] {
@@ -248,9 +267,45 @@ export interface UnifiedPlayerContextValue {
   downloadingIds: Record<string, boolean>;
   downloadTrack: (track: UnifiedTrack) => Promise<void>;
 
-  // Settings
+  // Settings & Screen Wake Lock
   settings: AppSettings;
   updateSettings: (patch: Partial<AppSettings>) => void;
+  isWakeLockSupported: boolean;
+  isWakeLockActive: boolean;
+
+  // Smart Dual Mini-Player & Video PiP (Mutually Exclusive)
+  videoPlayerMode: VideoPlayerMode;
+  pipCorner: PipCorner;
+  setPipCorner: (corner: PipCorner) => void;
+  relatedVideos: UnifiedTrack[];
+  openVideoPlayer: (track: UnifiedTrack, relatedList?: UnifiedTrack[]) => void;
+  minimizeVideoToPiP: () => void;
+  restoreVideoFromPiP: () => void;
+  closeVideoPlayer: () => void;
+
+  // Real Web Audio API 5-Band Graphic Equalizer (Closed by Default On-Demand Sheet)
+  isEqOpen: boolean;
+  setIsEqOpen: (open: boolean) => void;
+  eqSettings: EqualizerSettings;
+  updateEqSettings: (patch: Partial<EqualizerSettings>) => void;
+  setEqBandGain: (bandIndex: number, gainDb: number) => void;
+  applyEqPreset: (presetId: Exclude<EqPresetId, 'custom'>) => void;
+  resetEq: () => void;
+
+  // Sleep Timer
+  sleepTimerMode: SleepTimerMode;
+  sleepTimerRemainingSec: number;
+  setSleepTimer: (mode: SleepTimerMode) => void;
+
+  // Watch Progress, Watch Later & Notifications
+  watchProgress: Record<string, number>;
+  watchLater: UnifiedTrack[];
+  isInWatchLater: (trackId: string) => boolean;
+  toggleWatchLater: (track: UnifiedTrack) => void;
+  notifications: AppNotification[];
+  unreadNotificationCount: number;
+  markNotificationsRead: () => void;
+  clearNotifications: () => void;
 
   // Global UI overlays & YouTube video toggle
   isNowPlayingOpen: boolean;
@@ -283,9 +338,10 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   // Persistent library state
-  const [settings, setSettings] = useState<AppSettings>(() =>
-    readJsonStorage<AppSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS)
-  );
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...readJsonStorage<Partial<AppSettings>>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS),
+  }));
   const [playlists, setPlaylists] = useState<Playlist[]>(() => {
     const saved = readJsonStorage<Playlist[]>(STORAGE_KEYS.PLAYLISTS, []);
     if (saved.length === 0) return createStarterPlaylists();
@@ -338,17 +394,103 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   const [downloadingIds, setDownloadingIds] = useState<Record<string, boolean>>({});
 
-  // Global overlays
+  // Global overlays & Dual Mini-Player Video/PiP state
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
   const [isQueueOpen, setIsQueueOpen] = useState(false);
   const [showYouTubeVideo, setShowYouTubeVideoState] = useState(
     () => readJsonStorage<AppSettings>(STORAGE_KEYS.SETTINGS, DEFAULT_SETTINGS).preferVideoMode
   );
+  const [videoPlayerMode, setVideoPlayerMode] = useState<VideoPlayerMode>('none');
+  const [pipCorner, setPipCornerState] = useState<PipCorner>(() =>
+    readJsonStorage<PipCorner>(STORAGE_KEYS.PIP_CORNER, 'bottom-right')
+  );
+  const [relatedVideos, setRelatedVideos] = useState<UnifiedTrack[]>([]);
+
+  // Real Web Audio API Graphic Equalizer state (STRICTLY CLOSED BY DEFAULT)
+  const [isEqOpen, setIsEqOpen] = useState(false);
+  const [eqSettings, setEqSettings] = useState<EqualizerSettings>(() => loadEqualizerSettings());
+  const eqSettingsRef = useRef<EqualizerSettings>(eqSettings);
+  eqSettingsRef.current = eqSettings;
+
+  // Keep Screen Awake (navigator.wakeLock) strictly scoped to active playback
+  const isWakeLockSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+  const [isWakeLockActive, setIsWakeLockActive] = useState(false);
+  const wakeLockRef = useRef<{
+    released?: boolean;
+    release: () => Promise<void>;
+    addEventListener?: (type: 'release', listener: () => void) => void;
+  } | null>(null);
+  const htmlBgResumeCountRef = useRef(0);
+
+  // Sleep Timer state
+  const [sleepTimerMode, setSleepTimerMode] = useState<SleepTimerMode>('off');
+  const [sleepTimerRemainingSec, setSleepTimerRemainingSec] = useState(0);
+  const sleepTimerModeRef = useRef<SleepTimerMode>('off');
+  sleepTimerModeRef.current = sleepTimerMode;
+
+  // Watch Progress, Watch Later & Notifications
+  const [watchProgress, setWatchProgress] = useState<Record<string, number>>(() =>
+    readJsonStorage<Record<string, number>>(STORAGE_KEYS.WATCH_PROGRESS, {})
+  );
+  const lastWatchSaveRef = useRef(0);
+  const [watchLater, setWatchLater] = useState<UnifiedTrack[]>(() =>
+    readJsonStorage<UnifiedTrack[]>(STORAGE_KEYS.WATCH_LATER, [])
+  );
+  const [notifications, setNotifications] = useState<AppNotification[]>(() => {
+    const saved = readJsonStorage<AppNotification[]>(STORAGE_KEYS.NOTIFICATIONS, []);
+    if (saved.length > 0) return saved;
+    return [
+      {
+        id: 'notif-welcome',
+        title: 'Sado Liquid Glass yangilandi',
+        body: '5-polosali Web Audio Ekvalayzer, Uyqu taymeri va suzuvchi YouTube PiP endi tayyor.',
+        time: Date.now(),
+        read: false,
+      },
+    ];
+  });
+
   const [playlistModalTrack, setPlaylistModalTrack] = useState<UnifiedTrack | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [miniVideoSlotEl, setMiniVideoSlotEl] = useState<HTMLDivElement | null>(null);
   const [fullVideoSlotEl, setFullVideoSlotEl] = useState<HTMLDivElement | null>(null);
+  const rawHtmlAudioUrlRef = useRef<string | null>(null);
+  const directFallbackTriedRef = useRef(false);
+
+  const setPipCorner = useCallback((corner: PipCorner) => {
+    setPipCornerState(corner);
+    try {
+      localStorage.setItem(STORAGE_KEYS.PIP_CORNER, JSON.stringify(corner));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const pushNotification = useCallback((title: string, body: string, track?: UnifiedTrack) => {
+    const item: AppNotification = {
+      id: `notif-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      body,
+      time: Date.now(),
+      read: false,
+      track,
+    };
+    setNotifications((prev) => [item, ...prev].slice(0, 25));
+  }, []);
+
+  const unreadNotificationCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const markNotificationsRead = useCallback(() => {
+    setNotifications((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })));
+  }, []);
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
 
   const registerMiniVideoSlot = useCallback((el: HTMLDivElement | null) => {
     setMiniVideoSlotEl(el);
@@ -521,6 +663,147 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, [settings]);
 
+  useEffect(() => {
+    saveEqualizerSettings(eqSettings);
+    equalizerEngine.applySettings(eqSettings);
+  }, [eqSettings]);
+
+  // Automatically resume suspended Web AudioContext on user interaction (mobile Safari / Chrome)
+  useEffect(() => {
+    const handleGestureResume = () => {
+      equalizerEngine.resume().catch(() => {});
+    };
+    window.addEventListener('pointerdown', handleGestureResume, { passive: true });
+    window.addEventListener('keydown', handleGestureResume, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleGestureResume);
+      window.removeEventListener('keydown', handleGestureResume);
+    };
+  }, []);
+
+  // Optional "Keep Screen Awake" (navigator.wakeLock) — ONLY held while audio/video is actively playing
+  useEffect(() => {
+    if (!isWakeLockSupported) return;
+    let cancelled = false;
+
+    const releaseWakeLock = async () => {
+      const sentinel = wakeLockRef.current;
+      wakeLockRef.current = null;
+      if (sentinel && !sentinel.released) {
+        try {
+          await sentinel.release();
+        } catch {
+          // Ignore already-released sentinel
+        }
+      }
+      if (!cancelled) {
+        setIsWakeLockActive(false);
+      }
+    };
+
+    const requestWakeLock = async () => {
+      if (cancelled || document.hidden || !settings.keepScreenAwake || !isPlaying) {
+        return;
+      }
+      if (wakeLockRef.current && !wakeLockRef.current.released) {
+        setIsWakeLockActive(true);
+        return;
+      }
+      try {
+        const nav = navigator as Navigator & {
+          wakeLock?: {
+            request: (type: 'screen') => Promise<{
+              released?: boolean;
+              release: () => Promise<void>;
+              addEventListener?: (type: 'release', listener: () => void) => void;
+            }>;
+          };
+        };
+        const sentinel = await nav.wakeLock?.request('screen');
+        if (!sentinel) return;
+        if (cancelled || document.hidden || !stateRef.current.isPlaying) {
+          sentinel.release().catch(() => {});
+          return;
+        }
+        wakeLockRef.current = sentinel;
+        setIsWakeLockActive(true);
+        sentinel.addEventListener?.('release', () => {
+          if (wakeLockRef.current === sentinel) {
+            wakeLockRef.current = null;
+          }
+          if (!cancelled) {
+            setIsWakeLockActive(false);
+          }
+        });
+      } catch {
+        if (!cancelled) {
+          setIsWakeLockActive(false);
+        }
+      }
+    };
+
+    if (settings.keepScreenAwake && isPlaying && !document.hidden) {
+      requestWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+
+    const handleWakeVisibility = () => {
+      if (!document.hidden && settings.keepScreenAwake && stateRef.current.isPlaying) {
+        requestWakeLock();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleWakeVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleWakeVisibility);
+      releaseWakeLock();
+    };
+  }, [isPlaying, isWakeLockSupported, settings.keepScreenAwake]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.WATCH_LATER, JSON.stringify(watchLater));
+    } catch {
+      // Ignore
+    }
+  }, [watchLater]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
+    } catch {
+      // Ignore
+    }
+  }, [notifications]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.WATCH_PROGRESS, JSON.stringify(watchProgress));
+    } catch {
+      // Ignore
+    }
+  }, [watchProgress]);
+
+  const recordWatchProgress = useCallback((trackId: string, pos: number, dur: number, force = false) => {
+    if (!trackId || !Number.isFinite(dur) || dur < 10) return;
+    const now = Date.now();
+    if (!force && now - lastWatchSaveRef.current < 3000) return;
+    lastWatchSaveRef.current = now;
+    const ratio = Math.max(0, Math.min(1, pos / dur));
+    if (ratio < 0.02) return;
+    setWatchProgress((prev) => {
+      if (Math.abs((prev[trackId] || 0) - ratio) < 0.02 && !force) return prev;
+      const keys = Object.keys(prev);
+      const next = { ...prev, [trackId]: ratio >= 0.96 ? 1 : Number(ratio.toFixed(3)) };
+      if (keys.length > 150) {
+        delete next[keys[0]];
+      }
+      return next;
+    });
+  }, []);
+
   // Load local tracks from IndexedDB on mount
   useEffect(() => {
     let active = true;
@@ -674,12 +957,15 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         if (Number.isFinite(d) && d > 0) setDuration(d);
         if (Number.isFinite(t) && Number.isFinite(d) && d > 0) {
           syncMediaSessionPosition(t, d, stateRef.current.playbackRate);
+          if (stateRef.current.currentTrack) {
+            recordWatchProgress(stateRef.current.currentTrack.id, t, d);
+          }
         }
       } catch {
         // Ignore
       }
     }, 250);
-  }, [stopYouTubePoll, syncMediaSessionPosition]);
+  }, [recordWatchProgress, stopYouTubePoll, syncMediaSessionPosition]);
 
   const pushToHistory = useCallback((track: UnifiedTrack) => {
     setHistory((prev) => {
@@ -691,7 +977,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
   const playHtmlAudioStream = useCallback(
     async (
       src: string,
-      options?: { startSeconds?: number; autoplay?: boolean; seq?: number; durationHint?: number }
+      options?: { startSeconds?: number; autoplay?: boolean; seq?: number; durationHint?: number; skipProxy?: boolean }
     ): Promise<boolean> => {
       const startSeconds = options?.startSeconds || 0;
       const autoplay = options?.autoplay !== false;
@@ -709,10 +995,25 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         return false;
       }
 
+      rawHtmlAudioUrlRef.current = src;
+      directFallbackTriedRef.current = Boolean(options?.skipProxy);
+      const effectiveSrc = options?.skipProxy ? src : getEqCompatibleStreamUrl(src);
+
+      // Connect real Web Audio API 5-band Equalizer graph cleanly on same-origin / blob / proxied audio
+      if (
+        effectiveSrc.startsWith('blob:') ||
+        effectiveSrc.startsWith('data:') ||
+        effectiveSrc.startsWith('/') ||
+        effectiveSrc.startsWith(window.location.origin)
+      ) {
+        equalizerEngine.attachToAudioElement(audio);
+        equalizerEngine.applySettings(eqSettingsRef.current);
+      }
+
       const { volume: vol, isMuted: muted, playbackRate: rate } = stateRef.current;
       pendingHtmlSeekRef.current = startSeconds > 0 ? startSeconds : null;
 
-      audio.src = src;
+      audio.src = effectiveSrc;
       audio.volume = muted ? 0 : vol;
       audio.muted = muted;
       audio.playbackRate = rate;
@@ -733,6 +1034,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       try {
+        await equalizerEngine.resume();
         await audio.play();
         if (seq !== undefined && seq !== loadSeqRef.current) return false;
         if (options?.durationHint && options.durationHint > 0) {
@@ -1121,6 +1423,19 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       return;
     }
 
+    // Sleep timer: stop cleanly at End of Track
+    if (sleepTimerModeRef.current === 'end_of_track') {
+      userPausedRef.current = true;
+      setSleepTimerMode('off');
+      setSleepTimerRemainingSec(0);
+      stopHtmlAudio();
+      stopYouTubeEngine();
+      stopKeepAliveSession();
+      setIsPlaying(false);
+      showToast('Uyqu taymeri tugadi — ijro to‘xtatildi', 'info');
+      return;
+    }
+
     if (rep === 'one') {
       if (eng === 'youtube' && ytPlayerRef.current && ytReadyRef.current) {
         ytPlayerRef.current.seekTo(0, true);
@@ -1150,7 +1465,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       stopYouTubePoll();
       stopKeepAliveSession();
     }
-  }, [loadAndPlayTrack, stopKeepAliveSession, stopYouTubePoll]);
+  }, [loadAndPlayTrack, showToast, stopHtmlAudio, stopKeepAliveSession, stopYouTubeEngine, stopYouTubePoll]);
 
   handleTrackEndedRef.current = handleTrackEnded;
 
@@ -1161,6 +1476,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
     const onPlay = () => {
       if (isPrimingAudioRef.current) return;
+      htmlBgResumeCountRef.current = 0;
       if (ytPlayerRef.current && ytReadyRef.current) {
         try {
           ytPlayerRef.current.pauseVideo();
@@ -1170,12 +1486,38 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       }
       stopYouTubePoll();
       stopKeepAliveSession();
+      equalizerEngine.resume().catch(() => {});
       setIsPlaying(true);
       setIsBuffering(false);
     };
     const onPause = () => {
       if (isPrimingAudioRef.current) return;
       if (stateRef.current.activeEngine === 'html5') {
+        // Resist involuntary mobile OS suspension right after screen lock unless user explicitly paused
+        if (
+          document.hidden &&
+          !userPausedRef.current &&
+          audio.src &&
+          !audio.ended &&
+          htmlBgResumeCountRef.current < 2
+        ) {
+          htmlBgResumeCountRef.current += 1;
+          const retryDelay = 240 * htmlBgResumeCountRef.current;
+          const timerId = window.setTimeout(() => {
+            if (
+              document.hidden &&
+              !userPausedRef.current &&
+              stateRef.current.activeEngine === 'html5' &&
+              audio.paused &&
+              !audio.ended
+            ) {
+              equalizerEngine.resume().catch(() => {});
+              audio.play().catch(() => {});
+            }
+          }, retryDelay);
+          bgResumeTimersRef.current.push(timerId);
+          return;
+        }
         setIsPlaying(false);
       }
     };
@@ -1199,6 +1541,9 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
         const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : stateRef.current.duration;
         if (dur > 0) {
           syncMediaSessionPosition(pos, dur, stateRef.current.playbackRate);
+          if (stateRef.current.currentTrack) {
+            recordWatchProgress(stateRef.current.currentTrack.id, pos, dur);
+          }
         }
       }
     };
@@ -1234,6 +1579,19 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     const onError = () => {
       if (isPrimingAudioRef.current) return;
       if (stateRef.current.activeEngine === 'html5' && audio.src) {
+        // If same-origin /api/music/stream proxy failed, retry once with direct external URL
+        if (
+          !directFallbackTriedRef.current &&
+          rawHtmlAudioUrlRef.current &&
+          audio.src.includes('/api/music/stream')
+        ) {
+          directFallbackTriedRef.current = true;
+          const fallbackUrl = rawHtmlAudioUrlRef.current;
+          audio.src = fallbackUrl;
+          audio.load();
+          audio.play().catch(() => {});
+          return;
+        }
         const ct = stateRef.current.currentTrack;
         // If this track has a YouTube video ID, seamlessly fall back to YouTube IFrame instead of erroring!
         if (ct?.youtubeId) {
@@ -1267,7 +1625,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
     };
-  }, [startYouTubeVideo, stopKeepAliveSession, stopYouTubePoll, syncMediaSessionPosition]);
+  }, [recordWatchProgress, startYouTubeVideo, stopKeepAliveSession, stopYouTubePoll, syncMediaSessionPosition]);
 
   // Initialize single persistent YouTube IFrame API player
   const initYouTubePlayer = useCallback(() => {
@@ -1285,6 +1643,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       playerVars: {
         autoplay: 0,
         controls: 1,
+        enablejsapi: 1,
         modestbranding: 1,
         rel: 0,
         playsinline: 1,
@@ -1578,6 +1937,11 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const playTrack = useCallback(
     (track: UnifiedTrack, contextList?: UnifiedTrack[]) => {
+      // Mutual exclusivity: starting a Music track closes YouTube Video/PiP mode cleanly
+      setVideoPlayerMode('none');
+      setShowYouTubeVideoState(false);
+      stateRef.current.showYouTubeVideo = false;
+
       if (contextList && contextList.length > 0) {
         const idx = contextList.findIndex((t) => t.id === track.id);
         if (idx !== -1) {
@@ -1615,9 +1979,99 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     [loadAndPlayTrack]
   );
 
+  // Open YouTube video in Full Video Player View (mutually exclusive with Music Mini-Player)
+  const openVideoPlayer = useCallback(
+    (track: UnifiedTrack, relatedList?: UnifiedTrack[]) => {
+      if (!track.youtubeId) {
+        playTrack(track, relatedList);
+        return;
+      }
+
+      setIsNowPlayingOpen(false);
+      setShowYouTubeVideoState(true);
+      stateRef.current.showYouTubeVideo = true;
+      setVideoPlayerMode('full');
+
+      if (relatedList && relatedList.length > 0) {
+        setRelatedVideos(relatedList.filter((item) => item.id !== track.id));
+        const idx = relatedList.findIndex((t) => t.id === track.id);
+        if (idx !== -1) {
+          setQueue(relatedList);
+          setCurrentIndex(idx);
+          stateRef.current.queue = relatedList;
+          stateRef.current.currentIndex = idx;
+        } else {
+          const nextQueue = [track, ...relatedList];
+          setQueue(nextQueue);
+          setCurrentIndex(0);
+          stateRef.current.queue = nextQueue;
+          stateRef.current.currentIndex = 0;
+        }
+      } else {
+        const existingIdx = stateRef.current.queue.findIndex((t) => t.id === track.id);
+        if (existingIdx !== -1) {
+          setCurrentIndex(existingIdx);
+          stateRef.current.currentIndex = existingIdx;
+        } else {
+          const nextQueue = [...stateRef.current.queue, track];
+          const newIdx = nextQueue.length - 1;
+          setQueue(nextQueue);
+          setCurrentIndex(newIdx);
+          stateRef.current.queue = nextQueue;
+          stateRef.current.currentIndex = newIdx;
+        }
+      }
+
+      // If this exact YouTube video is already playing via YouTube engine, just expand smoothly with 0ms reload
+      if (
+        stateRef.current.currentTrack?.id === track.id &&
+        stateRef.current.activeEngine === 'youtube'
+      ) {
+        return;
+      }
+
+      // If it's currently playing via HTML5 audio, hand off timestamp seamlessly into YouTube IFrame!
+      if (
+        stateRef.current.currentTrack?.id === track.id &&
+        stateRef.current.activeEngine === 'html5'
+      ) {
+        const pos = audioRef.current?.currentTime || stateRef.current.currentTime || 0;
+        startYouTubeVideo(track.youtubeId, pos, true);
+        return;
+      }
+
+      loadAndPlayTrack(track);
+    },
+    [loadAndPlayTrack, playTrack, startYouTubeVideo]
+  );
+
+  const minimizeVideoToPiP = useCallback(() => {
+    setVideoPlayerMode('pip');
+  }, []);
+
+  const restoreVideoFromPiP = useCallback(() => {
+    setIsNowPlayingOpen(false);
+    setShowYouTubeVideoState(true);
+    stateRef.current.showYouTubeVideo = true;
+    setVideoPlayerMode('full');
+  }, []);
+
+  const closeVideoPlayer = useCallback(() => {
+    userPausedRef.current = true;
+    stopYouTubeEngine();
+    stopKeepAliveSession();
+    setIsPlaying(false);
+    setShowYouTubeVideoState(false);
+    stateRef.current.showYouTubeVideo = false;
+    setVideoPlayerMode('none');
+  }, [stopKeepAliveSession, stopYouTubeEngine]);
+
   const playQueue = useCallback(
     (tracks: UnifiedTrack[], startIndex = 0, shuffleStart = false) => {
       if (tracks.length === 0) return;
+      setVideoPlayerMode('none');
+      setShowYouTubeVideoState(false);
+      stateRef.current.showYouTubeVideo = false;
       const ordered = [...tracks];
       let targetIdx = Math.max(0, Math.min(startIndex, ordered.length - 1));
       if (shuffleStart) {
@@ -1663,6 +2117,7 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     stopYouTubeEngine();
     stopKeepAliveSession();
+    equalizerEngine.resume().catch(() => {});
     audio
       .play()
       .then(() => setIsPlaying(true))
@@ -1719,11 +2174,125 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsPlaying(false);
     setIsBuffering(false);
     setIsNowPlayingOpen(false);
+    setVideoPlayerMode('none');
+    setShowYouTubeVideoState(false);
+    stateRef.current.showYouTubeVideo = false;
     setCurrentIndex(-1);
     setCurrentTime(0);
     setDuration(0);
     setPlaybackError(null);
   }, [stopHtmlAudio, stopKeepAliveSession, stopYouTubeEngine]);
+
+  // Equalizer actions
+  const updateEqSettings = useCallback((patch: Partial<EqualizerSettings>) => {
+    equalizerEngine.resume().catch(() => {});
+    setEqSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const setEqBandGain = useCallback((bandIndex: number, gainDb: number) => {
+    equalizerEngine.resume().catch(() => {});
+    const clamped = Math.max(-12, Math.min(12, Math.round(gainDb * 2) / 2));
+    setEqSettings((prev) => {
+      const nextBands: [number, number, number, number, number] = [...prev.bands] as [
+        number,
+        number,
+        number,
+        number,
+        number,
+      ];
+      if (bandIndex >= 0 && bandIndex < 5) {
+        nextBands[bandIndex] = clamped;
+      }
+      return { ...prev, enabled: true, preset: 'custom', bands: nextBands };
+    });
+  }, []);
+
+  const applyEqPreset = useCallback(
+    (presetId: Exclude<EqPresetId, 'custom'>) => {
+      equalizerEngine.resume().catch(() => {});
+      const found = EQ_PRESETS.find((p) => p.id === presetId);
+      if (!found) return;
+      setEqSettings({
+        enabled: true,
+        preset: found.id,
+        bands: [...found.bands] as [number, number, number, number, number],
+        reverb: found.reverb,
+        bassBoost: found.bassBoost,
+        preamp: found.preamp,
+      });
+      showToast(
+        found.spatial
+          ? `Ekvalayzer: ${found.label} (Konsert zali akustikasi yoqildi)`
+          : `Ekvalayzer: ${found.label}`,
+        'info'
+      );
+    },
+    [showToast]
+  );
+
+  const resetEq = useCallback(() => {
+    setEqSettings({ ...DEFAULT_EQ_SETTINGS, enabled: eqSettingsRef.current.enabled });
+    showToast('Ekvalayzer standart holatga qaytarildi', 'info');
+  }, [showToast]);
+
+  // Sleep Timer logic & countdown
+  const setSleepTimer = useCallback(
+    (mode: SleepTimerMode) => {
+      setSleepTimerMode(mode);
+      if (mode === 'off') {
+        setSleepTimerRemainingSec(0);
+        showToast('Uyqu taymeri o‘chirildi', 'info');
+        return;
+      }
+      if (mode === 'end_of_track') {
+        setSleepTimerRemainingSec(0);
+        showToast('Joriy trek tugagach ijro to‘xtaydi', 'success');
+        return;
+      }
+      const mins = Number(mode);
+      setSleepTimerRemainingSec(mins * 60);
+      showToast(`Uyqu taymeri: ${mins} daqiqa`, 'success');
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (sleepTimerMode === 'off' || sleepTimerMode === 'end_of_track') return;
+    const timer = window.setInterval(() => {
+      setSleepTimerRemainingSec((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(timer);
+          pauseActiveEngine();
+          setSleepTimerMode('off');
+          showToast('Uyqu taymeri tugadi — ijro to‘xtatildi', 'info');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [pauseActiveEngine, showToast, sleepTimerMode]);
+
+  // Watch Later helpers
+  const isInWatchLater = useCallback(
+    (trackId: string) => watchLater.some((t) => t.id === trackId),
+    [watchLater]
+  );
+
+  const toggleWatchLater = useCallback(
+    (track: UnifiedTrack) => {
+      const exists = watchLater.some((t) => t.id === track.id);
+      if (exists) {
+        setWatchLater((prev) => prev.filter((t) => t.id !== track.id));
+        showToast('Keyinroq ko‘rish ro‘yxatidan olib tashlandi', 'info');
+      } else {
+        setWatchLater((prev) => [{ ...track, addedAt: Date.now() }, ...prev]);
+        showToast('Keyinroq ko‘rish ro‘yxatiga saqlandi', 'success');
+        pushNotification('Keyinroq ko‘rishga saqlandi', `${track.title} — ${track.artist}`, track);
+      }
+    },
+    [pushNotification, showToast, watchLater]
+  );
 
   const nextTrack = useCallback(() => {
     const { queue: q, currentIndex: idx, isShuffle: shuf } = stateRef.current;
@@ -2040,19 +2609,19 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
           return [];
         }
         setLocalTracks((prev) => [...saved, ...prev]);
-        showToast(
+        const msg =
           saved.length === 1
             ? `"${saved[0].title}" kutubxonaga saqlandi`
-            : `${saved.length} ta audio fayl qurilmadan saqlandi`,
-          'success'
-        );
+            : `${saved.length} ta audio fayl qurilmadan saqlandi`;
+        showToast(msg, 'success');
+        pushNotification('Mahalliy audio qo‘shildi', msg, saved[0]);
         return saved;
       } catch {
         showToast('Audio fayllarni saqlashda xatolik yuz berdi', 'error');
         return [];
       }
     },
-    [showToast]
+    [pushNotification, showToast]
   );
 
   const removeLocalTrack = useCallback(
@@ -2314,6 +2883,34 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       downloadTrack,
       settings,
       updateSettings,
+      isWakeLockSupported,
+      isWakeLockActive,
+      videoPlayerMode,
+      pipCorner,
+      setPipCorner,
+      relatedVideos,
+      openVideoPlayer,
+      minimizeVideoToPiP,
+      restoreVideoFromPiP,
+      closeVideoPlayer,
+      isEqOpen,
+      setIsEqOpen,
+      eqSettings,
+      updateEqSettings,
+      setEqBandGain,
+      applyEqPreset,
+      resetEq,
+      sleepTimerMode,
+      sleepTimerRemainingSec,
+      setSleepTimer,
+      watchProgress,
+      watchLater,
+      isInWatchLater,
+      toggleWatchLater,
+      notifications,
+      unreadNotificationCount,
+      markNotificationsRead,
+      clearNotifications,
       isNowPlayingOpen,
       setIsNowPlayingOpen,
       isQueueOpen,
@@ -2394,6 +2991,33 @@ export const UnifiedPlayerProvider: React.FC<{ children: React.ReactNode }> = ({
       downloadTrack,
       settings,
       updateSettings,
+      isWakeLockSupported,
+      isWakeLockActive,
+      videoPlayerMode,
+      pipCorner,
+      setPipCorner,
+      relatedVideos,
+      openVideoPlayer,
+      minimizeVideoToPiP,
+      restoreVideoFromPiP,
+      closeVideoPlayer,
+      isEqOpen,
+      eqSettings,
+      updateEqSettings,
+      setEqBandGain,
+      applyEqPreset,
+      resetEq,
+      sleepTimerMode,
+      sleepTimerRemainingSec,
+      setSleepTimer,
+      watchProgress,
+      watchLater,
+      isInWatchLater,
+      toggleWatchLater,
+      notifications,
+      unreadNotificationCount,
+      markNotificationsRead,
+      clearNotifications,
       isNowPlayingOpen,
       isQueueOpen,
       showYouTubeVideo,
